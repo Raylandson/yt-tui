@@ -17,7 +17,7 @@ pub fn draw(f: &mut Frame, app: &App) {
             [
                 Constraint::Length(3),
                 Constraint::Min(0),
-                Constraint::Length(3),
+                Constraint::Length(4),
             ]
             .as_ref(),
         )
@@ -188,10 +188,30 @@ fn draw_log(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Commands ")
+        .style(Style::default().fg(Color::Gray));
+        
+    let inner_area = block.inner(area);
+    f.render_widget(block, area);
+
+    let chunks = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage(33),
+            Constraint::Percentage(33),
+            Constraint::Percentage(34),
+        ])
+        .split(inner_area);
+
     let pl_status = if app.download_playlist { "ON" } else { "OFF" };
-    let text = format!(" [Tab] Switch Tabs | [Esc/Ctrl+C] Quit | [Enter] Submit | [Ctrl+N] Add Link | [Ctrl+P] Playlist: {} ", pl_status);
-    let p = Paragraph::new(text)
-        .style(Style::default().fg(Color::Gray))
-        .block(Block::default().borders(Borders::ALL));
-    f.render_widget(p, area);
+
+    let col1 = Paragraph::new(" [Tab] Switch Tabs\n [Esc/Ctrl+C] Quit");
+    let col2 = Paragraph::new(" [Enter] Submit\n [Ctrl+N] Add Link");
+    let col3 = Paragraph::new(format!(" [Ctrl+P] Playlist: {}", pl_status));
+
+    f.render_widget(col1, chunks[0]);
+    f.render_widget(col2, chunks[1]);
+    f.render_widget(col3, chunks[2]);
 }

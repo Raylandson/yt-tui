@@ -184,32 +184,42 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         if let Some(metadata) = app.active_metadata.clone() {
                                             if app.options_scroll < app.download_options.len() {
                                                 let format_id = app.download_options[app.options_scroll].1.clone();
+                                                let is_batch = metadata.id == "batch";
                                                 
                                                 let links: Vec<(String, Option<String>)> = if let Some(entries) = &metadata.entries {
                                                     entries.iter().map(|e| (e.url.clone(), e.title.clone())).collect()
                                                 } else {
                                                     metadata.original_url.split('\n')
                                                         .filter(|s| !s.is_empty())
-                                                        .map(|s| (s.to_string(), if metadata.id == "batch" { None } else { Some(metadata.title.clone()) }))
+                                                        .map(|s| (s.to_string(), if is_batch { None } else { Some(metadata.title.clone()) }))
                                                         .collect()
                                                 };
                                                 
                                                 for (url, title) in &links {
                                                     app.add_to_queue(url.clone(), title.clone());
+                                                    
+                                                    if is_batch && title.is_none() {
+                                                        let tx_meta = tx.clone();
+                                                        let u = url.clone();
+                                                        tokio::spawn(async move {
+                                                            match downloader::fetch_metadata(&u, false).await {
+                                                                Ok(info) => {
+                                                                    let _ = tx_meta.send(AppEvent::TitleFetched { url: u, title: info.title });
+                                                                }
+                                                                Err(e) => {
+                                                                    let _ = tx_meta.send(AppEvent::Log(format!("Title fetch failed for {}: {}", u, e)));
+                                                                }
+                                                            }
+                                                        });
+                                                    }
                                                 }
                                                 
                                                 let tx_dl = tx.clone();
                                                 let cfg = app.config.clone();
                                                 let f_id = format_id.clone();
-                                                let is_batch = metadata.id == "batch";
                                                 
                                                 tokio::spawn(async move {
-                                                    for (url, title) in links {
-                                                        if is_batch && title.is_none() {
-                                                            if let Ok(info) = downloader::fetch_metadata(&url, false).await {
-                                                                let _ = tx_dl.send(AppEvent::TitleFetched { url: url.clone(), title: info.title });
-                                                            }
-                                                        }
+                                                    for (url, _title) in links {
                                                         // dl_playlist is false because we unrolled it
                                                         downloader::download_video(url, tx_dl.clone(), cfg.clone(), false, f_id.clone()).await;
                                                     }

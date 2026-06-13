@@ -56,6 +56,23 @@ pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoI
     Ok(info)
 }
 
+pub async fn fetch_title(url: &str) -> Result<String, String> {
+    let output = Command::new("yt-dlp")
+        .kill_on_drop(true)
+        .arg("--print")
+        .arg("title")
+        .arg(url)
+        .output()
+        .await
+        .map_err(|e| format!("Failed to execute yt-dlp: {}", e))?;
+
+    if !output.status.success() {
+        return Err(format!("yt-dlp error: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
 pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool, format_id: String) {
     let mut cmd = Command::new("yt-dlp");
     

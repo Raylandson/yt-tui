@@ -8,7 +8,7 @@
 - **Options View**: Automatically fetches video metadata and displays available formats and qualities.
 - **Queue View**: Manage your active and pending downloads with a real-time progress gauge and ETA.
 - **Background Agent**: Downloads are processed asynchronously, meaning the UI never freezes or blocks.
-- **Custom Configuration**: Reads from `~/.local/share/yttui/config.toml` (or your OS's local data directory) to specify default download paths, preferred qualities, and audio formats.
+- **Custom Configuration**: Reads from `~/.local/share/yt-tui/config.toml` (or your OS's local data directory) to specify default download paths, preferred qualities, and audio formats.
 - **Crash Resilience**: Built-in panic hooks ensure your terminal is restored to a usable state even if an unexpected error occurs.
 - **Logging**: Hidden background logs are written to `debug.log` using `tracing-appender`, keeping your terminal clean.
 
@@ -34,12 +34,12 @@ cargo build --release
 Move the compiled binary to a directory in your `$PATH`, for example:
 
 ```bash
-cp target/release/yttui ~/.local/bin/yt-tui
+cp target/release/yt-tui ~/.local/bin/yt-tui
 ```
 
 ### Configuration (Optional)
 
-You can customize `yt-tui` by creating a `config.toml` file in your system's specific local data configuration directory (e.g., `~/.local/share/yttui/config.toml` on Linux).
+You can customize `yt-tui` by creating a `config.toml` file in your system's specific local data configuration directory (e.g., `~/.local/share/yt-tui/config.toml` on Linux).
 
 Example `config.toml`:
 

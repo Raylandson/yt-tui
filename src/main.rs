@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     
     // Setup logging (Phase 5)
-    if let Some(proj_dirs) = directories::ProjectDirs::from("com", "yttui", "yttui") {
+    if let Some(proj_dirs) = directories::ProjectDirs::from("com", "yt-tui", "yt-tui") {
         let log_dir = proj_dirs.data_local_dir();
         std::fs::create_dir_all(log_dir)?;
         let file_appender = tracing_appender::rolling::daily(log_dir, "debug.log");

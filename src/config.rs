@@ -20,7 +20,7 @@ impl Default for AppConfig {
 }
 
 pub fn load_config() -> AppConfig {
-    if let Some(proj_dirs) = ProjectDirs::from("com", "yttui", "yttui") {
+    if let Some(proj_dirs) = ProjectDirs::from("com", "yt-tui", "yt-tui") {
         let config_dir = proj_dirs.config_dir();
         let config_file = config_dir.join("config.toml");
         

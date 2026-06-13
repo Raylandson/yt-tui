@@ -22,7 +22,8 @@ pub struct Format {
 }
 
 pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
-    let output = Command::new("yt-dlp")
+    let mut cmd = Command::new("yt-dlp");
+    let output = cmd.kill_on_drop(true)
         .arg("-J")
         .arg(url)
         .output()
@@ -38,7 +39,8 @@ pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
 
 pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig) {
     let mut cmd = Command::new("yt-dlp");
-    cmd.arg("--newline")
+    cmd.kill_on_drop(true)
+        .arg("--newline")
         .arg("--progress-template")
         .arg("%(progress._percent_str)s|%(progress._eta_str)s");
 

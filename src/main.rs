@@ -89,6 +89,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tx_input = tx.clone();
     tokio::task::spawn_blocking(move || {
         loop {
+            if tx_input.is_closed() {
+                break;
+            }
             if crossterm::event::poll(Duration::from_millis(100)).unwrap() {
                 if let CEvent::Key(key) = event::read().unwrap() {
                     if tx_input.send(AppEvent::Input(key)).is_err() {

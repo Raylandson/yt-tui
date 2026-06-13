@@ -47,7 +47,7 @@ pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoI
     Ok(info)
 }
 
-pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool) {
+pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool, format_id: String) {
     let mut cmd = Command::new("yt-dlp");
     
     let playlist_arg = if download_playlist { "--yes-playlist" } else { "--no-playlist" };
@@ -62,9 +62,23 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         cmd.arg("-P").arg(path);
     }
 
-    // Since we didn't implement format selection in options yet, let's use config quality
-    if let Some(quality) = config.preferred_video_quality {
-        cmd.arg("-f").arg(format!("bestvideo[height<={quality}]+bestaudio/best"));
+    if format_id == "AUDIO_EXTRACT" {
+        cmd.arg("-f").arg("bestaudio/best");
+        cmd.arg("--extract-audio");
+        if let Some(audio_format) = &config.default_audio_format {
+            cmd.arg("--audio-format").arg(audio_format);
+        } else {
+            cmd.arg("--audio-format").arg("mp3");
+        }
+    } else if format_id == "bestvideo+bestaudio/best" {
+        // Use config video quality if applicable
+        if let Some(quality) = config.preferred_video_quality {
+            cmd.arg("-f").arg(format!("bestvideo[height<={quality}]+bestaudio/best"));
+        } else {
+            cmd.arg("-f").arg(format_id);
+        }
+    } else {
+        cmd.arg("-f").arg(format_id);
     }
 
     cmd.arg(&url)

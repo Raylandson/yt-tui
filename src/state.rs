@@ -66,6 +66,8 @@ pub struct App {
     pub config: crate::config::AppConfig,
     pub is_fetching_metadata: bool,
     pub download_playlist: bool,
+    pub download_options: Vec<(String, String)>,
+    pub options_scroll: usize,
 }
 
 impl App {
@@ -79,6 +81,8 @@ impl App {
             config,
             is_fetching_metadata: false,
             download_playlist: false,
+            download_options: Vec::new(),
+            options_scroll: 0,
         }
     }
 

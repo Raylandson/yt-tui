@@ -75,32 +75,40 @@ fn draw_input(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_options(f: &mut Frame, app: &App, area: Rect) {
-    let block = Block::default().borders(Borders::ALL).title(" Options ");
-    
-    if let Some(metadata) = &app.active_metadata {
-        let mut lines = vec![Line::from(Span::styled(format!("Title: {}", metadata.title), Style::default().add_modifier(Modifier::BOLD)))];
-        lines.push(Line::from(""));
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(3), Constraint::Min(0)].as_ref())
+        .split(area);
         
-        if metadata._type.as_deref() == Some("playlist") {
-            lines.push(Line::from(Span::styled("Type: Playlist (Will download all videos)", Style::default().fg(Color::Magenta))));
-            lines.push(Line::from("Format selection is bypassed for playlists. It will use config defaults."));
-        } else {
-            lines.push(Line::from("Available Formats:"));
-            for format in metadata.formats.iter().rev().take(10) { // show best 10
-                let res = format.resolution.as_deref().unwrap_or("audio only");
-                let ext = &format.ext;
-                let note = format.format_note.as_deref().unwrap_or("");
-                lines.push(Line::from(format!("- {} ({}): {}", res, ext, note)));
-            }
-        }
+    let title_block = Block::default().borders(Borders::ALL).title(" Info ");
+    let options_block = Block::default().borders(Borders::ALL).title(" Select Format (Up/Down) ");
 
-        let p = Paragraph::new(lines).block(block);
-        f.render_widget(p, area);
+    if let Some(metadata) = &app.active_metadata {
+        let title_text = format!("Title: {}", metadata.title);
+        let p = Paragraph::new(Span::styled(title_text, Style::default().add_modifier(Modifier::BOLD)))
+            .block(title_block);
+        f.render_widget(p, chunks[0]);
+
+        let items: Vec<ratatui::widgets::ListItem> = app.download_options.iter().enumerate().map(|(i, (label, _))| {
+            let style = if i == app.options_scroll {
+                Style::default().fg(Color::Black).bg(Color::White).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
+            ratatui::widgets::ListItem::new(Span::styled(label, style))
+        }).collect();
+
+        let list = ratatui::widgets::List::new(items).block(options_block);
+        
+        let mut state = ratatui::widgets::ListState::default();
+        state.select(Some(app.options_scroll));
+        
+        f.render_stateful_widget(list, chunks[1], &mut state);
     } else {
         let p = Paragraph::new("No metadata loaded. Enter URL in Input tab.")
-            .block(block)
+            .block(title_block)
             .style(Style::default().fg(Color::DarkGray));
-        f.render_widget(p, area);
+        f.render_widget(p, chunks[0]);
     }
 }
 

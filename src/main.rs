@@ -148,14 +148,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 match key.code {
                                     KeyCode::Enter => {
                                         if let Some(metadata) = &app.active_metadata {
-                                            let url = metadata.original_url.clone();
-                                            app.add_to_queue(url.clone());
-                                            let tx_dl = tx.clone();
-                                            let cfg = app.config.clone();
-                                            tokio::spawn(async move {
-                                                downloader::download_video(url, tx_dl, cfg, app.download_playlist).await;
-                                            });
-                                            app.current_tab = state::Tab::Queue;
+                                            if app.options_scroll < app.download_options.len() {
+                                                let format_id = app.download_options[app.options_scroll].1.clone();
+                                                let url = metadata.original_url.clone();
+                                                app.add_to_queue(url.clone());
+                                                let tx_dl = tx.clone();
+                                                let cfg = app.config.clone();
+                                                let dl_playlist = app.download_playlist;
+                                                tokio::spawn(async move {
+                                                    downloader::download_video(url, tx_dl, cfg, dl_playlist, format_id).await;
+                                                });
+                                                app.current_tab = state::Tab::Queue;
+                                            }
+                                        }
+                                    }
+                                    KeyCode::Up => {
+                                        if app.options_scroll > 0 {
+                                            app.options_scroll -= 1;
+                                        }
+                                    }
+                                    KeyCode::Down => {
+                                        if app.options_scroll + 1 < app.download_options.len() {
+                                            app.options_scroll += 1;
                                         }
                                     }
                                     _ => {}
@@ -171,6 +185,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     app.input_value.reset();
                     match res {
                         Ok(info) => {
+                            if info._type.as_deref() == Some("playlist") {
+                                app.download_options = vec![
+                                    ("Best Video + Audio".to_string(), "bestvideo+bestaudio/best".to_string()),
+                                    ("Best Audio Only".to_string(), "AUDIO_EXTRACT".to_string()),
+                                ];
+                            } else {
+                                let mut opts = vec![
+                                    ("Best Video + Audio".to_string(), "bestvideo+bestaudio/best".to_string()),
+                                    ("Best Audio Only".to_string(), "AUDIO_EXTRACT".to_string()),
+                                ];
+                                for format in info.formats.iter().rev().take(20) {
+                                    let res = format.resolution.as_deref().unwrap_or("audio only");
+                                    let ext = &format.ext;
+                                    let note = format.format_note.as_deref().unwrap_or("");
+                                    let label = format!("{} ({}): {}", res, ext, note);
+                                    opts.push((label, format.format_id.clone()));
+                                }
+                                app.download_options = opts;
+                            }
+                            app.options_scroll = 0;
                             app.active_metadata = Some(info);
                             app.current_tab = state::Tab::Options;
                         }

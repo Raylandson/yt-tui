@@ -6,6 +6,12 @@ use crate::events::AppEvent;
 use serde::Deserialize;
 
 #[derive(serde::Deserialize, Debug, Clone)]
+pub struct PlaylistEntry {
+    pub url: String,
+    pub title: Option<String>,
+}
+
+#[derive(serde::Deserialize, Debug, Clone)]
 pub struct VideoInfo {
     pub title: String,
     pub id: String,
@@ -14,6 +20,8 @@ pub struct VideoInfo {
     pub _type: Option<String>,
     #[serde(default)]
     pub original_url: String,
+    #[serde(default)]
+    pub entries: Option<Vec<PlaylistEntry>>,
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
@@ -93,15 +101,24 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         .stderr(Stdio::piped());
 
     let mut child = match cmd.spawn() {
-        Ok(c) => c,
+        Ok(child) => child,
         Err(e) => {
-            let _ = tx.send(AppEvent::Error(format!("Failed to spawn yt-dlp: {}", e)));
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("Failed to spawn yt-dlp: {}", e) });
             return;
         }
     };
 
     let stdout = child.stdout.take().unwrap();
     let mut reader = BufReader::new(stdout).lines();
+
+    let stderr = child.stderr.take().unwrap();
+    let tx_err = tx.clone();
+    tokio::spawn(async move {
+        let mut err_reader = BufReader::new(stderr).lines();
+        while let Ok(Some(line)) = err_reader.next_line().await {
+            let _ = tx_err.send(AppEvent::Log(line));
+        }
+    });
 
     while let Ok(Some(line)) = reader.next_line().await {
         // e.g. " 45.3%|00:15"
@@ -124,10 +141,10 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
             let _ = tx.send(AppEvent::DownloadComplete { url });
         }
         Ok(status) => {
-            let _ = tx.send(AppEvent::Error(format!("yt-dlp exited with status {}", status)));
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("yt-dlp exited with status {}", status) });
         }
         Err(e) => {
-            let _ = tx.send(AppEvent::Error(format!("Failed to wait on yt-dlp: {}", e)));
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("Failed to wait on yt-dlp: {}", e) });
         }
     }
 }

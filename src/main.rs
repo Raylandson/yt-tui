@@ -164,6 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                         formats: vec![],
                                                         _type: Some("playlist".to_string()),
                                                         original_url: links.join("\n"),
+                                                        entries: None,
                                                     };
                                                     let _ = tx_meta.send(AppEvent::MetadataFetched { 
                                                         url: "batch".to_string(), 
@@ -183,28 +184,38 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         if let Some(metadata) = app.active_metadata.clone() {
                                             if app.options_scroll < app.download_options.len() {
                                                 let format_id = app.download_options[app.options_scroll].1.clone();
-                                                let url_string = metadata.original_url.clone();
-                                                    for url in url_string.split('\n') {
-                                                        let url = url.to_string();
-                                                        let title = if metadata.id == "batch" { None } else { Some(metadata.title.clone()) };
-                                                        app.add_to_queue(url.clone(), title);
-                                                        let tx_dl = tx.clone();
-                                                        let cfg = app.config.clone();
-                                                        let dl_playlist = app.download_playlist;
-                                                        let f_id = format_id.clone();
-                                                        
-                                                        let is_batch = metadata.id == "batch";
-                                                        
-                                                        tokio::spawn(async move {
-                                                            if is_batch {
-                                                                if let Ok(info) = downloader::fetch_metadata(&url, dl_playlist).await {
-                                                                    let _ = tx_dl.send(AppEvent::TitleFetched { url: url.clone(), title: info.title });
-                                                                }
+                                                
+                                                let links: Vec<(String, Option<String>)> = if let Some(entries) = &metadata.entries {
+                                                    entries.iter().map(|e| (e.url.clone(), e.title.clone())).collect()
+                                                } else {
+                                                    metadata.original_url.split('\n')
+                                                        .filter(|s| !s.is_empty())
+                                                        .map(|s| (s.to_string(), if metadata.id == "batch" { None } else { Some(metadata.title.clone()) }))
+                                                        .collect()
+                                                };
+                                                
+                                                for (url, title) in &links {
+                                                    app.add_to_queue(url.clone(), title.clone());
+                                                }
+                                                
+                                                let tx_dl = tx.clone();
+                                                let cfg = app.config.clone();
+                                                let f_id = format_id.clone();
+                                                let is_batch = metadata.id == "batch";
+                                                
+                                                tokio::spawn(async move {
+                                                    for (url, title) in links {
+                                                        if is_batch && title.is_none() {
+                                                            if let Ok(info) = downloader::fetch_metadata(&url, false).await {
+                                                                let _ = tx_dl.send(AppEvent::TitleFetched { url: url.clone(), title: info.title });
                                                             }
-                                                            downloader::download_video(url, tx_dl, cfg, dl_playlist, f_id).await;
-                                                        });
+                                                        }
+                                                        // dl_playlist is false because we unrolled it
+                                                        downloader::download_video(url, tx_dl.clone(), cfg.clone(), false, f_id.clone()).await;
                                                     }
-                                                    app.current_tab = state::Tab::Queue;
+                                                });
+                                                
+                                                app.current_tab = state::Tab::Queue;
                                             }
                                         }
                                     }
@@ -261,6 +272,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Err(e) => {
                             tracing::error!("Failed to fetch metadata: {}", e);
+                            app.logs.push(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
                             app.queue.tasks.push(state::DownloadTask {
                                 url,
                                 title: None,
@@ -289,8 +301,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                AppEvent::Error(err) => {
-                    tracing::error!("App Error: {}", err);
+                AppEvent::Error { url, msg } => {
+                    tracing::error!("App Error: {}", msg);
+                    app.logs.push(format!("[ERROR] {}", msg));
+                    if let Some(url_str) = url {
+                        if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url_str) {
+                            task.status = DownloadStatus::Failed(msg);
+                        }
+                    }
+                }
+                AppEvent::Log(msg) => {
+                    // Only keep the last 500 logs to prevent memory leak
+                    if app.logs.len() > 500 {
+                        app.logs.remove(0);
+                    }
+                    app.logs.push(format!("[LOG] {}", msg));
                 }
             }
         }

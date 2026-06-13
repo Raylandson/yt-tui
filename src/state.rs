@@ -69,6 +69,7 @@ pub struct App {
     pub download_options: Vec<(String, String)>,
     pub options_scroll: usize,
     pub input_links: Vec<String>,
+    pub logs: Vec<String>,
 }
 
 impl App {
@@ -85,6 +86,7 @@ impl App {
             download_options: Vec::new(),
             options_scroll: 0,
             input_links: Vec::new(),
+            logs: Vec::new(),
         }
     }
 

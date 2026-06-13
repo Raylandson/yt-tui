@@ -158,9 +158,32 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-fn draw_log(f: &mut Frame, _app: &App, area: Rect) {
+fn draw_log(f: &mut Frame, app: &App, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title(" Logs ");
-    let p = Paragraph::new("Log view placeholder").block(block);
+    
+    let mut text: Vec<Line> = app.logs.iter().map(|msg| {
+        let style = if msg.starts_with("[ERROR]") {
+            Style::default().fg(Color::Red)
+        } else {
+            Style::default().fg(Color::Gray)
+        };
+        Line::from(Span::styled(msg, style))
+    }).collect();
+    
+    if text.is_empty() {
+        text.push(Line::from(Span::styled("No logs yet.", Style::default().fg(Color::DarkGray))));
+    }
+
+    // Scroll to bottom
+    let text_len = text.len() as u16;
+    let height = area.height.saturating_sub(2); // subtract borders
+    let scroll = if text_len > height { text_len - height } else { 0 };
+
+    let p = Paragraph::new(text)
+        .block(block)
+        .scroll((scroll, 0))
+        .wrap(ratatui::widgets::Wrap { trim: false });
+        
     f.render_widget(p, area);
 }
 

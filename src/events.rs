@@ -7,5 +7,6 @@ pub enum AppEvent {
     TitleFetched { url: String, title: String },
     DownloadProgress { url: String, percent: f64, eta: String },
     DownloadComplete { url: String },
-    Error(String),
+    Error { url: Option<String>, msg: String },
+    Log(String),
 }

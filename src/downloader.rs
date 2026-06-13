@@ -1,0 +1,96 @@
+use std::process::Stdio;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command;
+use tokio::sync::mpsc::UnboundedSender;
+use crate::events::AppEvent;
+
+#[derive(serde::Deserialize, Debug)]
+pub struct VideoInfo {
+    pub title: String,
+    pub id: String,
+    pub formats: Vec<Format>,
+}
+
+#[derive(serde::Deserialize, Debug)]
+pub struct Format {
+    pub format_id: String,
+    pub format_note: Option<String>,
+    pub ext: String,
+    pub resolution: Option<String>,
+    pub acodec: Option<String>,
+    pub vcodec: Option<String>,
+}
+
+pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
+    let output = Command::new("yt-dlp")
+        .arg("-J")
+        .arg(url)
+        .output()
+        .await
+        .map_err(|e| format!("Failed to execute yt-dlp: {}", e))?;
+
+    if !output.status.success() {
+        return Err(format!("yt-dlp error: {}", String::from_utf8_lossy(&output.stderr)));
+    }
+
+    serde_json::from_slice(&output.stdout).map_err(|e| format!("JSON parse error: {}", e))
+}
+
+pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig) {
+    let mut cmd = Command::new("yt-dlp");
+    cmd.arg("--newline")
+        .arg("--progress-template")
+        .arg("%(progress._percent_str)s|%(progress._eta_str)s");
+
+    if let Some(path) = config.default_download_path {
+        cmd.arg("-P").arg(path);
+    }
+
+    // Since we didn't implement format selection in options yet, let's use config quality
+    if let Some(quality) = config.preferred_video_quality {
+        cmd.arg("-f").arg(format!("bestvideo[height<={quality}]+bestaudio/best"));
+    }
+
+    cmd.arg(&url)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let _ = tx.send(AppEvent::Error(format!("Failed to spawn yt-dlp: {}", e)));
+            return;
+        }
+    };
+
+    let stdout = child.stdout.take().unwrap();
+    let mut reader = BufReader::new(stdout).lines();
+
+    while let Ok(Some(line)) = reader.next_line().await {
+        // e.g. " 45.3%|00:15"
+        let parts: Vec<&str> = line.trim().split('|').collect();
+        if parts.len() == 2 {
+            let pct_str = parts[0].trim().trim_end_matches('%');
+            if let Ok(percent) = pct_str.parse::<f64>() {
+                let eta = parts[1].trim().to_string();
+                let _ = tx.send(AppEvent::DownloadProgress {
+                    url: url.clone(),
+                    percent,
+                    eta,
+                });
+            }
+        }
+    }
+
+    match child.wait().await {
+        Ok(status) if status.success() => {
+            let _ = tx.send(AppEvent::DownloadComplete { url });
+        }
+        Ok(status) => {
+            let _ = tx.send(AppEvent::Error(format!("yt-dlp exited with status {}", status)));
+        }
+        Err(e) => {
+            let _ = tx.send(AppEvent::Error(format!("Failed to wait on yt-dlp: {}", e)));
+        }
+    }
+}

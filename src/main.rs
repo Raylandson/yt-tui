@@ -1,0 +1,201 @@
+use crossterm::{
+    event::{self, DisableMouseCapture, EnableMouseCapture, Event as CEvent, KeyCode},
+    execute,
+    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use ratatui::{backend::CrosstermBackend, Terminal};
+use std::io;
+use std::process::Command;
+use std::time::Duration;
+use tokio::sync::mpsc;
+use tracing_subscriber;
+use tui_input::backend::crossterm::EventHandler;
+
+mod state;
+mod events;
+mod ui;
+mod downloader;
+mod config;
+
+use state::{App, DownloadStatus};
+use events::AppEvent;
+
+fn check_dependencies() -> Result<(), String> {
+    let yt_dlp_check = Command::new("yt-dlp").arg("--version").output();
+    match yt_dlp_check {
+        Ok(output) if output.status.success() => {}
+        _ => return Err("yt-dlp is not installed or not in PATH".to_string()),
+    }
+
+    let ffmpeg_check = Command::new("ffmpeg").arg("-version").output();
+    match ffmpeg_check {
+        Ok(output) if output.status.success() => {}
+        _ => return Err("ffmpeg is not installed or not in PATH".to_string()),
+    }
+
+    Ok(())
+}
+
+fn setup_panic_hook() {
+    let original_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |panic_info| {
+        let _ = disable_raw_mode();
+        let _ = execute!(io::stdout(), LeaveAlternateScreen, DisableMouseCapture);
+        original_hook(panic_info);
+    }));
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if let Err(e) = check_dependencies() {
+        eprintln!("Startup check failed: {}", e);
+        std::process::exit(1);
+    }
+    
+    // Setup logging (Phase 5)
+    if let Some(proj_dirs) = directories::ProjectDirs::from("com", "yttui", "yttui") {
+        let log_dir = proj_dirs.data_local_dir();
+        std::fs::create_dir_all(log_dir)?;
+        let file_appender = tracing_appender::rolling::daily(log_dir, "debug.log");
+        tracing_subscriber::fmt()
+            .with_writer(file_appender)
+            .with_ansi(false)
+            .init();
+    }
+
+    setup_panic_hook();
+
+    enable_raw_mode()?;
+    let mut stdout = io::stdout();
+    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    let backend = CrosstermBackend::new(stdout);
+    let mut terminal = Terminal::new(backend)?;
+
+    let config = config::load_config();
+    let mut app = App::new(config);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+
+    let tick_rate = Duration::from_millis(250);
+    let tx_tick = tx.clone();
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(tick_rate).await;
+            if tx_tick.send(AppEvent::Tick).is_err() {
+                break;
+            }
+        }
+    });
+
+    let tx_input = tx.clone();
+    tokio::task::spawn_blocking(move || {
+        loop {
+            if crossterm::event::poll(Duration::from_millis(100)).unwrap() {
+                if let CEvent::Key(key) = event::read().unwrap() {
+                    if tx_input.send(AppEvent::Input(key)).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+
+    loop {
+        terminal.draw(|f| ui::draw(f, &app))?;
+
+        if let Some(event) = rx.recv().await {
+            match event {
+                AppEvent::Tick => {}
+                AppEvent::Input(key) => {
+                    if key.code == KeyCode::Char('q') {
+                        app.should_quit = true;
+                    } else if key.code == KeyCode::Tab {
+                        app.next_tab();
+                    } else if key.code == KeyCode::BackTab {
+                        app.prev_tab();
+                    } else {
+                        // Handle input based on current tab
+                        match app.current_tab {
+                            state::Tab::Input => {
+                                match key.code {
+                                    KeyCode::Enter => {
+                                        let url = app.input_value.value().to_string();
+                                        if !url.is_empty() {
+                                            // Fetch metadata instead of queueing directly
+                                            app.input_value.reset();
+                                            let tx_meta = tx.clone();
+                                            tokio::spawn(async move {
+                                                let res = downloader::fetch_metadata(&url).await;
+                                                let _ = tx_meta.send(AppEvent::MetadataFetched(res));
+                                            });
+                                        }
+                                    }
+                                    _ => {
+                                        app.input_value.handle_event(&CEvent::Key(key));
+                                    }
+                                }
+                            }
+                            state::Tab::Options => {
+                                match key.code {
+                                    KeyCode::Enter => {
+                                        if let Some(metadata) = &app.active_metadata {
+                                            let url = format!("https://youtube.com/watch?v={}", metadata.id);
+                                            app.add_to_queue(url.clone());
+                                            let tx_dl = tx.clone();
+                                            let cfg = app.config.clone();
+                                            tokio::spawn(async move {
+                                                downloader::download_video(url, tx_dl, cfg).await;
+                                            });
+                                            app.current_tab = state::Tab::Queue;
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                AppEvent::MetadataFetched(res) => match res {
+                    Ok(info) => {
+                        app.active_metadata = Some(info);
+                        app.current_tab = state::Tab::Options;
+                    }
+                    Err(e) => {
+                        tracing::error!("Failed to fetch metadata: {}", e);
+                    }
+                },
+                AppEvent::DownloadProgress { url, percent, eta } => {
+                    for task in &mut app.queue.tasks {
+                        if task.url == url {
+                            task.status = DownloadStatus::Downloading { percent, eta: eta.clone() };
+                        }
+                    }
+                }
+                AppEvent::DownloadComplete { url } => {
+                    for task in &mut app.queue.tasks {
+                        if task.url == url {
+                            task.status = DownloadStatus::Completed;
+                        }
+                    }
+                }
+                AppEvent::Error(err) => {
+                    tracing::error!("App Error: {}", err);
+                }
+            }
+        }
+
+        if app.should_quit {
+            break;
+        }
+    }
+
+    disable_raw_mode()?;
+    execute!(
+        terminal.backend_mut(),
+        LeaveAlternateScreen,
+        DisableMouseCapture
+    )?;
+    terminal.show_cursor()?;
+
+    Ok(())
+}

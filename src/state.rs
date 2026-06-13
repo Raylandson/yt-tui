@@ -1,0 +1,92 @@
+#[derive(Clone)]
+pub enum Tab {
+    Input,
+    Options,
+    Queue,
+    Log,
+}
+
+impl Tab {
+    pub fn next(&self) -> Self {
+        match self {
+            Tab::Input => Tab::Options,
+            Tab::Options => Tab::Queue,
+            Tab::Queue => Tab::Log,
+            Tab::Log => Tab::Input,
+        }
+    }
+
+    pub fn prev(&self) -> Self {
+        match self {
+            Tab::Input => Tab::Log,
+            Tab::Options => Tab::Input,
+            Tab::Queue => Tab::Options,
+            Tab::Log => Tab::Queue,
+        }
+    }
+}
+
+pub enum DownloadStatus {
+    Pending,
+    Downloading { percent: f64, eta: String },
+    Completed,
+    Failed(String),
+}
+
+pub struct DownloadTask {
+    pub url: String,
+    pub title: Option<String>,
+    pub status: DownloadStatus,
+}
+
+pub struct DownloadQueue {
+    pub tasks: Vec<DownloadTask>,
+}
+
+impl DownloadQueue {
+    pub fn new() -> Self {
+        Self { tasks: Vec::new() }
+    }
+
+    pub fn add(&mut self, url: String) {
+        self.tasks.push(DownloadTask {
+            url,
+            title: None,
+            status: DownloadStatus::Pending,
+        });
+    }
+}
+
+pub struct App {
+    pub current_tab: Tab,
+    pub queue: DownloadQueue,
+    pub should_quit: bool,
+    pub input_value: tui_input::Input,
+    pub active_metadata: Option<crate::downloader::VideoInfo>,
+    pub config: crate::config::AppConfig,
+}
+
+impl App {
+    pub fn new(config: crate::config::AppConfig) -> Self {
+        Self {
+            current_tab: Tab::Input,
+            queue: DownloadQueue::new(),
+            should_quit: false,
+            input_value: tui_input::Input::default(),
+            active_metadata: None,
+            config,
+        }
+    }
+
+    pub fn next_tab(&mut self) {
+        self.current_tab = self.current_tab.next();
+    }
+
+    pub fn prev_tab(&mut self) {
+        self.current_tab = self.current_tab.prev();
+    }
+
+    pub fn add_to_queue(&mut self, url: String) {
+        self.queue.add(url);
+    }
+}

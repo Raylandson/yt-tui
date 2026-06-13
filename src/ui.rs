@@ -58,20 +58,33 @@ fn draw_main(f: &mut Frame, app: &App, area: Rect) {
 
 fn draw_input(f: &mut Frame, app: &App, area: Rect) {
     let title = if app.is_fetching_metadata {
-        " Enter YouTube URL [FETCHING METADATA...] "
+        " Enter YouTube URL(s) [FETCHING METADATA...] "
     } else {
-        " Enter YouTube URL "
+        " Enter YouTube URL(s) (Ctrl+N to add next link) "
     };
     
     let block = Block::default()
         .borders(Borders::ALL)
         .title(title);
     
-    let p = Paragraph::new(app.input_value.value())
+    let mut lines = Vec::new();
+    for link in &app.input_links {
+        lines.push(Line::from(link.as_str()));
+    }
+    lines.push(Line::from(app.input_value.value()));
+
+    let inner_area = block.inner(area);
+    let p = Paragraph::new(lines)
         .block(block)
         .style(if app.is_fetching_metadata { Style::default().fg(Color::DarkGray) } else { Style::default().fg(Color::Yellow) });
 
     f.render_widget(p, area);
+
+    if !app.is_fetching_metadata {
+        let cursor_x = inner_area.x.saturating_add(app.input_value.visual_cursor() as u16);
+        let cursor_y = inner_area.y.saturating_add(app.input_links.len() as u16);
+        f.set_cursor_position((cursor_x, cursor_y));
+    }
 }
 
 fn draw_options(f: &mut Frame, app: &App, area: Rect) {
@@ -153,7 +166,7 @@ fn draw_log(f: &mut Frame, _app: &App, area: Rect) {
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let pl_status = if app.download_playlist { "ON" } else { "OFF" };
-    let text = format!(" [Tab] Switch Tabs | [Esc/Ctrl+C] Quit | [Enter] Select | [Ctrl+P] Download Playlist: {} ", pl_status);
+    let text = format!(" [Tab] Switch Tabs | [Esc/Ctrl+C] Quit | [Enter] Submit | [Ctrl+N] Add Link | [Ctrl+P] Playlist: {} ", pl_status);
     let p = Paragraph::new(text)
         .style(Style::default().fg(Color::Gray))
         .block(Block::default().borders(Borders::ALL));

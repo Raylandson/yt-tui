@@ -127,20 +127,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             match app.current_tab {
                                 state::Tab::Input => {
                                     match key.code {
+                                        KeyCode::Char('n') if key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL) => {
+                                            let val = app.input_value.value().to_string();
+                                            if !val.is_empty() {
+                                                app.input_links.push(val);
+                                                app.input_value.reset();
+                                            }
+                                        }
                                         KeyCode::Enter => {
                                             if app.is_fetching_metadata {
-                                                continue; // ignore enter if already fetching
+                                                continue;
                                             }
-                                            let url = app.input_value.value().to_string();
-                                            if !url.is_empty() {
+                                            let val = app.input_value.value().to_string();
+                                            if !val.is_empty() {
+                                                app.input_links.push(val);
+                                                app.input_value.reset();
+                                            }
+
+                                            if !app.input_links.is_empty() {
                                                 app.is_fetching_metadata = true;
                                                 let tx_meta = tx.clone();
-                                                let url_clone = url.clone();
+                                                let links = app.input_links.clone();
+                                                app.input_links.clear();
                                                 let download_pl = app.download_playlist;
-                                                tokio::spawn(async move {
-                                                    let res = downloader::fetch_metadata(&url_clone, download_pl).await;
-                                                    let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
-                                                });
+                                                
+                                                if links.len() == 1 {
+                                                    let url_clone = links[0].clone();
+                                                    tokio::spawn(async move {
+                                                        let res = downloader::fetch_metadata(&url_clone, download_pl).await;
+                                                        let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
+                                                    });
+                                                } else {
+                                                    let mock_info = crate::downloader::VideoInfo {
+                                                        title: format!("Batch of {} links", links.len()),
+                                                        id: "batch".to_string(),
+                                                        formats: vec![],
+                                                        _type: Some("playlist".to_string()),
+                                                        original_url: links.join("\n"),
+                                                    };
+                                                    let _ = tx_meta.send(AppEvent::MetadataFetched { 
+                                                        url: "batch".to_string(), 
+                                                        res: Ok(mock_info) 
+                                                    });
+                                                }
                                             }
                                         }
                                         _ => {
@@ -151,18 +180,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 state::Tab::Options => {
                                 match key.code {
                                     KeyCode::Enter => {
-                                        if let Some(metadata) = &app.active_metadata {
+                                        if let Some(metadata) = app.active_metadata.clone() {
                                             if app.options_scroll < app.download_options.len() {
                                                 let format_id = app.download_options[app.options_scroll].1.clone();
-                                                let url = metadata.original_url.clone();
-                                                app.add_to_queue(url.clone());
-                                                let tx_dl = tx.clone();
-                                                let cfg = app.config.clone();
-                                                let dl_playlist = app.download_playlist;
-                                                tokio::spawn(async move {
-                                                    downloader::download_video(url, tx_dl, cfg, dl_playlist, format_id).await;
-                                                });
-                                                app.current_tab = state::Tab::Queue;
+                                                let url_string = metadata.original_url.clone();
+                                                    for url in url_string.split('\n') {
+                                                        let url = url.to_string();
+                                                        let title = if metadata.id == "batch" { None } else { Some(metadata.title.clone()) };
+                                                        app.add_to_queue(url.clone(), title);
+                                                        let tx_dl = tx.clone();
+                                                        let cfg = app.config.clone();
+                                                        let dl_playlist = app.download_playlist;
+                                                        let f_id = format_id.clone();
+                                                        
+                                                        let is_batch = metadata.id == "batch";
+                                                        
+                                                        tokio::spawn(async move {
+                                                            if is_batch {
+                                                                if let Ok(info) = downloader::fetch_metadata(&url, dl_playlist).await {
+                                                                    let _ = tx_dl.send(AppEvent::TitleFetched { url: url.clone(), title: info.title });
+                                                                }
+                                                            }
+                                                            downloader::download_video(url, tx_dl, cfg, dl_playlist, f_id).await;
+                                                        });
+                                                    }
+                                                    app.current_tab = state::Tab::Queue;
                                             }
                                         }
                                     }
@@ -187,11 +229,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 AppEvent::MetadataFetched { url, res } => {
                     app.is_fetching_metadata = false;
                     app.input_value.reset();
+                    app.input_links.clear();
                     match res {
                         Ok(info) => {
                             if info._type.as_deref() == Some("playlist") {
                                 app.download_options = vec![
-                                    ("Best Video + Audio".to_string(), "bestvideo+bestaudio/best".to_string()),
+                                    ("Best Quality (Any Format)".to_string(), "bestvideo+bestaudio/best".to_string()),
+                                    ("Max 1080p60 (MP4)".to_string(), "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best".to_string()),
+                                    ("Max 1080p60 (WebM)".to_string(), "bestvideo[height<=1080][ext=webm]+bestaudio/bestvideo[height<=1080]+bestaudio/best".to_string()),
+                                    ("Max 720p60 (MP4)".to_string(), "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best".to_string()),
+                                    ("Max 720p60 (WebM)".to_string(), "bestvideo[height<=720][ext=webm]+bestaudio/bestvideo[height<=720]+bestaudio/best".to_string()),
                                     ("Best Audio Only".to_string(), "AUDIO_EXTRACT".to_string()),
                                 ];
                             } else {
@@ -221,6 +268,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             });
                             app.current_tab = state::Tab::Queue;
                         }
+                    }
+                },
+                AppEvent::TitleFetched { url, title } => {
+                    if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url) {
+                        task.title = Some(title);
                     }
                 },
                 AppEvent::DownloadProgress { url, percent, eta } => {

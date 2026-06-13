@@ -48,10 +48,10 @@ impl DownloadQueue {
         Self { tasks: Vec::new() }
     }
 
-    pub fn add(&mut self, url: String) {
+    pub fn add(&mut self, url: String, title: Option<String>) {
         self.tasks.push(DownloadTask {
             url,
-            title: None,
+            title,
             status: DownloadStatus::Pending,
         });
     }
@@ -68,6 +68,7 @@ pub struct App {
     pub download_playlist: bool,
     pub download_options: Vec<(String, String)>,
     pub options_scroll: usize,
+    pub input_links: Vec<String>,
 }
 
 impl App {
@@ -83,6 +84,7 @@ impl App {
             download_playlist: false,
             download_options: Vec::new(),
             options_scroll: 0,
+            input_links: Vec::new(),
         }
     }
 
@@ -94,7 +96,7 @@ impl App {
         self.current_tab = self.current_tab.prev();
     }
 
-    pub fn add_to_queue(&mut self, url: String) {
-        self.queue.add(url);
+    pub fn add_to_queue(&mut self, url: String, title: Option<String>) {
+        self.queue.add(url, title);
     }
 }

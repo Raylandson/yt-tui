@@ -3,8 +3,9 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 use crate::events::AppEvent;
+use serde::Deserialize;
 
-#[derive(serde::Deserialize, Debug)]
+#[derive(serde::Deserialize, Debug, Clone)]
 pub struct VideoInfo {
     pub title: String,
     pub id: String,
@@ -15,7 +16,7 @@ pub struct VideoInfo {
     pub original_url: String,
 }
 
-#[derive(serde::Deserialize, Debug)]
+#[derive(serde::Deserialize, Debug, Clone)]
 pub struct Format {
     pub format_id: String,
     pub format_note: Option<String>,
@@ -70,6 +71,12 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         } else {
             cmd.arg("--audio-format").arg("mp3");
         }
+    } else if format_id.contains("[ext=mp4]") {
+        cmd.arg("-f").arg(format_id);
+        cmd.arg("--merge-output-format").arg("mp4");
+    } else if format_id.contains("[ext=webm]") {
+        cmd.arg("-f").arg(format_id);
+        cmd.arg("--merge-output-format").arg("webm");
     } else if format_id == "bestvideo+bestaudio/best" {
         // Use config video quality if applicable
         if let Some(quality) = config.preferred_video_quality {

@@ -8,7 +8,11 @@ use crate::events::AppEvent;
 pub struct VideoInfo {
     pub title: String,
     pub id: String,
+    #[serde(default)]
     pub formats: Vec<Format>,
+    pub _type: Option<String>,
+    #[serde(default)]
+    pub original_url: String,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -21,11 +25,14 @@ pub struct Format {
     pub vcodec: Option<String>,
 }
 
-pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
+pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoInfo, String> {
     let mut cmd = Command::new("yt-dlp");
+    
+    let playlist_arg = if download_playlist { "--flat-playlist" } else { "--no-playlist" };
+
     let output = cmd.kill_on_drop(true)
         .arg("-J")
-        .arg("--no-playlist")
+        .arg(playlist_arg)
         .arg(url)
         .output()
         .await
@@ -35,13 +42,19 @@ pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
         return Err(format!("yt-dlp error: {}", String::from_utf8_lossy(&output.stderr)));
     }
 
-    serde_json::from_slice(&output.stdout).map_err(|e| format!("JSON parse error: {}", e))
+    let mut info: VideoInfo = serde_json::from_slice(&output.stdout).map_err(|e| format!("JSON parse error: {}", e))?;
+    info.original_url = url.to_string();
+    Ok(info)
 }
 
-pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig) {
+pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool) {
     let mut cmd = Command::new("yt-dlp");
+    
+    let playlist_arg = if download_playlist { "--yes-playlist" } else { "--no-playlist" };
+
     cmd.kill_on_drop(true)
         .arg("--newline")
+        .arg(playlist_arg)
         .arg("--progress-template")
         .arg("%(progress._percent_str)s|%(progress._eta_str)s");
 

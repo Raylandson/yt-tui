@@ -117,37 +117,43 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         app.prev_tab();
                     } else {
                         // Handle input based on current tab
-                        match app.current_tab {
-                            state::Tab::Input => {
-                                match key.code {
-                                    KeyCode::Enter => {
-                                        let url = app.input_value.value().to_string();
-                                        if !url.is_empty() {
-                                            // Fetch metadata instead of queueing directly
-                                            app.input_value.reset();
-                                            let tx_meta = tx.clone();
-                                            let url_clone = url.clone();
-                                            tokio::spawn(async move {
-                                                let res = downloader::fetch_metadata(&url_clone).await;
-                                                let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
-                                            });
+                        if key.modifiers == crossterm::event::KeyModifiers::CONTROL && key.code == KeyCode::Char('p') {
+                            app.download_playlist = !app.download_playlist;
+                        } else {
+                            match app.current_tab {
+                                state::Tab::Input => {
+                                    match key.code {
+                                        KeyCode::Enter => {
+                                            if app.is_fetching_metadata {
+                                                continue; // ignore enter if already fetching
+                                            }
+                                            let url = app.input_value.value().to_string();
+                                            if !url.is_empty() {
+                                                app.is_fetching_metadata = true;
+                                                let tx_meta = tx.clone();
+                                                let url_clone = url.clone();
+                                                let download_pl = app.download_playlist;
+                                                tokio::spawn(async move {
+                                                    let res = downloader::fetch_metadata(&url_clone, download_pl).await;
+                                                    let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
+                                                });
+                                            }
+                                        }
+                                        _ => {
+                                            app.input_value.handle_event(&CEvent::Key(key));
                                         }
                                     }
-                                    _ => {
-                                        app.input_value.handle_event(&CEvent::Key(key));
-                                    }
                                 }
-                            }
-                            state::Tab::Options => {
+                                state::Tab::Options => {
                                 match key.code {
                                     KeyCode::Enter => {
                                         if let Some(metadata) = &app.active_metadata {
-                                            let url = format!("https://youtube.com/watch?v={}", metadata.id);
+                                            let url = metadata.original_url.clone();
                                             app.add_to_queue(url.clone());
                                             let tx_dl = tx.clone();
                                             let cfg = app.config.clone();
                                             tokio::spawn(async move {
-                                                downloader::download_video(url, tx_dl, cfg).await;
+                                                downloader::download_video(url, tx_dl, cfg, app.download_playlist).await;
                                             });
                                             app.current_tab = state::Tab::Queue;
                                         }
@@ -157,21 +163,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             _ => {}
                         }
+                        }
                     }
                 }
-                AppEvent::MetadataFetched { url, res } => match res {
-                    Ok(info) => {
-                        app.active_metadata = Some(info);
-                        app.current_tab = state::Tab::Options;
-                    }
-                    Err(e) => {
-                        tracing::error!("Failed to fetch metadata: {}", e);
-                        app.queue.tasks.push(state::DownloadTask {
-                            url,
-                            title: None,
-                            status: state::DownloadStatus::Failed(e),
-                        });
-                        app.current_tab = state::Tab::Queue;
+                AppEvent::MetadataFetched { url, res } => {
+                    app.is_fetching_metadata = false;
+                    app.input_value.reset();
+                    match res {
+                        Ok(info) => {
+                            app.active_metadata = Some(info);
+                            app.current_tab = state::Tab::Options;
+                        }
+                        Err(e) => {
+                            tracing::error!("Failed to fetch metadata: {}", e);
+                            app.queue.tasks.push(state::DownloadTask {
+                                url,
+                                title: None,
+                                status: state::DownloadStatus::Failed(e),
+                            });
+                            app.current_tab = state::Tab::Queue;
+                        }
                     }
                 },
                 AppEvent::DownloadProgress { url, percent, eta } => {

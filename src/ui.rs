@@ -57,13 +57,19 @@ fn draw_main(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_input(f: &mut Frame, app: &App, area: Rect) {
+    let title = if app.is_fetching_metadata {
+        " Enter YouTube URL [FETCHING METADATA...] "
+    } else {
+        " Enter YouTube URL "
+    };
+    
     let block = Block::default()
         .borders(Borders::ALL)
-        .title(" Enter YouTube URL ");
+        .title(title);
     
     let p = Paragraph::new(app.input_value.value())
         .block(block)
-        .style(Style::default().fg(Color::Yellow));
+        .style(if app.is_fetching_metadata { Style::default().fg(Color::DarkGray) } else { Style::default().fg(Color::Yellow) });
 
     f.render_widget(p, area);
 }
@@ -74,13 +80,18 @@ fn draw_options(f: &mut Frame, app: &App, area: Rect) {
     if let Some(metadata) = &app.active_metadata {
         let mut lines = vec![Line::from(Span::styled(format!("Title: {}", metadata.title), Style::default().add_modifier(Modifier::BOLD)))];
         lines.push(Line::from(""));
-        lines.push(Line::from("Available Formats:"));
         
-        for format in metadata.formats.iter().rev().take(10) { // show best 10
-            let res = format.resolution.as_deref().unwrap_or("audio only");
-            let ext = &format.ext;
-            let note = format.format_note.as_deref().unwrap_or("");
-            lines.push(Line::from(format!("- {} ({}): {}", res, ext, note)));
+        if metadata._type.as_deref() == Some("playlist") {
+            lines.push(Line::from(Span::styled("Type: Playlist (Will download all videos)", Style::default().fg(Color::Magenta))));
+            lines.push(Line::from("Format selection is bypassed for playlists. It will use config defaults."));
+        } else {
+            lines.push(Line::from("Available Formats:"));
+            for format in metadata.formats.iter().rev().take(10) { // show best 10
+                let res = format.resolution.as_deref().unwrap_or("audio only");
+                let ext = &format.ext;
+                let note = format.format_note.as_deref().unwrap_or("");
+                lines.push(Line::from(format!("- {} ({}): {}", res, ext, note)));
+            }
         }
 
         let p = Paragraph::new(lines).block(block);
@@ -132,8 +143,9 @@ fn draw_log(f: &mut Frame, _app: &App, area: Rect) {
     f.render_widget(p, area);
 }
 
-fn draw_footer(f: &mut Frame, _app: &App, area: Rect) {
-    let text = " [Tab/Shift+Tab] Switch Tabs | [q] Quit | [Enter] Add to Queue ";
+fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
+    let pl_status = if app.download_playlist { "ON" } else { "OFF" };
+    let text = format!(" [Tab/Shift+Tab] Switch Tabs | [q] Quit | [Enter] Select | [Ctrl+P] Download Playlist: {} ", pl_status);
     let p = Paragraph::new(text)
         .style(Style::default().fg(Color::Gray))
         .block(Block::default().borders(Borders::ALL));

@@ -64,6 +64,8 @@ pub struct App {
     pub input_value: tui_input::Input,
     pub active_metadata: Option<crate::downloader::VideoInfo>,
     pub config: crate::config::AppConfig,
+    pub is_fetching_metadata: bool,
+    pub download_playlist: bool,
 }
 
 impl App {
@@ -75,6 +77,8 @@ impl App {
             input_value: tui_input::Input::default(),
             active_metadata: None,
             config,
+            is_fetching_metadata: false,
+            download_playlist: false,
         }
     }
 

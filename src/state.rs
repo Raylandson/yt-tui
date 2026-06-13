@@ -1,4 +1,4 @@
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Tab {
     Input,
     Options,

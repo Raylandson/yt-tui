@@ -109,7 +109,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             match event {
                 AppEvent::Tick => {}
                 AppEvent::Input(key) => {
-                    if key.code == KeyCode::Char('q') {
+                    if key.modifiers == crossterm::event::KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
+                        app.should_quit = true;
+                    } else if key.code == KeyCode::Esc {
+                        app.should_quit = true;
+                    } else if key.code == KeyCode::Char('q') && app.current_tab != state::Tab::Input {
                         app.should_quit = true;
                     } else if key.code == KeyCode::Tab {
                         app.next_tab();

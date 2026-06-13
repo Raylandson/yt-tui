@@ -153,7 +153,7 @@ fn draw_log(f: &mut Frame, _app: &App, area: Rect) {
 
 fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
     let pl_status = if app.download_playlist { "ON" } else { "OFF" };
-    let text = format!(" [Tab/Shift+Tab] Switch Tabs | [q] Quit | [Enter] Select | [Ctrl+P] Download Playlist: {} ", pl_status);
+    let text = format!(" [Tab] Switch Tabs | [Esc/Ctrl+C] Quit | [Enter] Select | [Ctrl+P] Download Playlist: {} ", pl_status);
     let p = Paragraph::new(text)
         .style(Style::default().fg(Color::Gray))
         .block(Block::default().borders(Borders::ALL));

@@ -25,6 +25,7 @@ pub async fn fetch_metadata(url: &str) -> Result<VideoInfo, String> {
     let mut cmd = Command::new("yt-dlp");
     let output = cmd.kill_on_drop(true)
         .arg("-J")
+        .arg("--no-playlist")
         .arg(url)
         .output()
         .await

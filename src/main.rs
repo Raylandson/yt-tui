@@ -126,9 +126,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             // Fetch metadata instead of queueing directly
                                             app.input_value.reset();
                                             let tx_meta = tx.clone();
+                                            let url_clone = url.clone();
                                             tokio::spawn(async move {
-                                                let res = downloader::fetch_metadata(&url).await;
-                                                let _ = tx_meta.send(AppEvent::MetadataFetched(res));
+                                                let res = downloader::fetch_metadata(&url_clone).await;
+                                                let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
                                             });
                                         }
                                     }
@@ -158,13 +159,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                AppEvent::MetadataFetched(res) => match res {
+                AppEvent::MetadataFetched { url, res } => match res {
                     Ok(info) => {
                         app.active_metadata = Some(info);
                         app.current_tab = state::Tab::Options;
                     }
                     Err(e) => {
                         tracing::error!("Failed to fetch metadata: {}", e);
+                        app.queue.tasks.push(state::DownloadTask {
+                            url,
+                            title: None,
+                            status: state::DownloadStatus::Failed(e),
+                        });
+                        app.current_tab = state::Tab::Queue;
                     }
                 },
                 AppEvent::DownloadProgress { url, percent, eta } => {

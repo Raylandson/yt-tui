@@ -8,7 +8,6 @@ use std::io;
 use std::process::Command;
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tracing_subscriber;
 use tui_input::backend::crossterm::EventHandler;
 
 mod state;
@@ -73,6 +72,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = config::load_config();
     let mut app = App::new(config);
+    if let Some(proj_dirs) = directories::ProjectDirs::from("com", "yt-tui", "yt-tui") {
+        let config_path = proj_dirs.config_dir().join("config.toml");
+        app.logs.push_back(format!("[LOG] Config path: {}", config_path.display()));
+        if config_path.exists() {
+            app.logs.push_back("[LOG] Successfully loaded custom config.toml".to_string());
+        } else {
+            app.logs.push_back("[LOG] config.toml not found, using default settings".to_string());
+        }
+    }
     let (tx, mut rx) = mpsc::unbounded_channel();
 
     let tick_rate = Duration::from_millis(250);
@@ -93,6 +101,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
             if crossterm::event::poll(Duration::from_millis(100)).unwrap() {
+                #[allow(clippy::collapsible_if)]
                 if let CEvent::Key(key) = event::read().unwrap() {
                     if tx_input.send(AppEvent::Input(key)).is_err() {
                         break;
@@ -109,14 +118,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             match event {
                 AppEvent::Tick => {}
                 AppEvent::Input(key) => {
-                    if key.modifiers == crossterm::event::KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
-                        app.should_quit = true;
-                    } else if key.code == KeyCode::Esc {
+                    if (key.modifiers == crossterm::event::KeyModifiers::CONTROL && key.code == KeyCode::Char('c')) || key.code == KeyCode::Esc {
                         app.should_quit = true;
                     } else if key.code == KeyCode::Tab {
                         app.next_tab();
                     } else if key.code == KeyCode::BackTab {
                         app.prev_tab();
+                    } else if key.code == KeyCode::F(1) {
+                        app.current_tab = state::Tab::Input;
+                    } else if key.code == KeyCode::F(2) {
+                        app.current_tab = state::Tab::Options;
+                    } else if key.code == KeyCode::F(3) {
+                        app.current_tab = state::Tab::Queue;
+                    } else if key.code == KeyCode::F(4) {
+                        app.current_tab = state::Tab::Log;
+                    } else if app.current_tab != state::Tab::Input && key.code == KeyCode::Char('1') {
+                        app.current_tab = state::Tab::Input;
+                    } else if app.current_tab != state::Tab::Input && key.code == KeyCode::Char('2') {
+                        app.current_tab = state::Tab::Options;
+                    } else if app.current_tab != state::Tab::Input && key.code == KeyCode::Char('3') {
+                        app.current_tab = state::Tab::Queue;
+                    } else if app.current_tab != state::Tab::Input && key.code == KeyCode::Char('4') {
+                        app.current_tab = state::Tab::Log;
                     } else {
                         // Handle input based on current tab
                         if key.modifiers == crossterm::event::KeyModifiers::CONTROL && key.code == KeyCode::Char('p') {
@@ -131,6 +154,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                 app.input_links.push(val);
                                                 app.input_value.reset();
                                             }
+                                        }
+                                        KeyCode::Char('d') if key.modifiers.contains(crossterm::event::KeyModifiers::CONTROL) => {
+                                            app.input_links.clear();
+                                            app.input_value.reset();
                                         }
                                         KeyCode::Enter => {
                                             if app.is_fetching_metadata {
@@ -183,10 +210,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                         let url_clone = links[0].clone();
                                                         let tx_bg = tx.clone();
                                                         tokio::spawn(async move {
-                                                            if let Ok(info) = downloader::fetch_metadata(&url_clone, true).await {
-                                                                if let Some(entries) = info.entries {
-                                                                    let _ = tx_bg.send(AppEvent::BackgroundPlaylistFetched { original_url: url_clone, entries });
-                                                                }
+                                                            if let Ok(downloader::VideoInfo { entries: Some(entries), .. }) = downloader::fetch_metadata(&url_clone, true).await {
+                                                                let _ = tx_bg.send(AppEvent::BackgroundPlaylistFetched { original_url: url_clone, entries });
                                                             }
                                                         });
                                                     } else {
@@ -211,6 +236,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 state::Tab::Options => {
                                 match key.code {
                                     KeyCode::Enter => {
+                                        #[allow(clippy::collapsible_if)]
                                         if let Some(metadata) = app.active_metadata.clone() {
                                             if app.options_scroll < app.download_options.len() {
                                                 let format_id = app.download_options[app.options_scroll].1.clone();
@@ -291,7 +317,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         app.queue.scroll = app.queue.scroll.saturating_sub(10);
                                     }
                                     KeyCode::PageDown => {
-                                        if app.queue.tasks.len() > 0 {
+                                        if !app.queue.tasks.is_empty() {
                                             app.queue.scroll = app.queue.scroll.saturating_add(10).min(app.queue.tasks.len() - 1);
                                         }
                                     }
@@ -338,7 +364,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Err(e) => {
                             tracing::error!("Failed to fetch metadata: {}", e);
-                            app.logs.push(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
+                            app.logs.push_back(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
                             app.queue.tasks.push(state::DownloadTask {
                                 url,
                                 title: None,
@@ -353,24 +379,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url) {
                         task.title = Some(title.clone());
                     }
-                    if let Some(ref mut metadata) = app.active_metadata {
-                        if metadata.id == "batch" {
-                            if let Some(ref mut entries) = metadata.entries {
-                                for e in entries {
-                                    if e.url == url {
-                                        e.title = Some(title.clone());
-                                    }
-                                }
+                    if let Some(entries) = app.active_metadata.as_mut()
+                        .filter(|m| m.id == "batch")
+                        .and_then(|m| m.entries.as_mut())
+                    {
+                        for e in entries {
+                            if e.url == url {
+                                e.title = Some(title.clone());
                             }
                         }
                     }
                 },
                 AppEvent::BackgroundPlaylistFetched { original_url, entries } => {
-                    if let Some(ref mut metadata) = app.active_metadata {
-                        if metadata.id == "playlist_mock" && metadata.original_url == original_url {
-                            metadata.entries = Some(entries.clone());
-                        }
+                    if let Some(metadata) = app.active_metadata.as_mut().filter(|m| m.id == "playlist_mock" && m.original_url == original_url) {
+                        metadata.entries = Some(entries.clone());
                     }
+                    #[allow(clippy::collapsible_if)]
                     if let Some((pending_url, format_id)) = app.pending_playlist_unroll.clone() {
                         if pending_url == original_url {
                             app.pending_playlist_unroll = None;
@@ -425,7 +449,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 AppEvent::Error { url, msg } => {
                     tracing::error!("App Error: {}", msg);
-                    app.logs.push(format!("[ERROR] {}", msg));
+                    app.logs.push_back(format!("[ERROR] {}", msg));
                     if let Some(url_str) = url {
                         if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url_str) {
                             task.status = DownloadStatus::Failed(msg);
@@ -435,10 +459,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 AppEvent::Log(msg) => {
                     // Only keep the last 500 logs to prevent memory leak
-                    if app.logs.len() > 500 {
-                        app.logs.remove(0);
+                    if app.logs.len() >= 500 {
+                        app.logs.pop_front();
                     }
-                    app.logs.push(format!("[LOG] {}", msg));
+                    app.logs.push_back(format!("[LOG] {}", msg));
                 }
             }
         }

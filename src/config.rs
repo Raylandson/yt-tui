@@ -20,14 +20,11 @@ impl Default for AppConfig {
 
 pub fn load_config() -> AppConfig {
     if let Some(proj_dirs) = ProjectDirs::from("com", "yt-tui", "yt-tui") {
-        let config_dir = proj_dirs.config_dir();
-        let config_file = config_dir.join("config.toml");
-        
-        if config_file.exists() {
-            if let Ok(contents) = std::fs::read_to_string(&config_file) {
-                if let Ok(config) = toml::from_str(&contents) {
-                    return config;
-                }
+        let config_file = proj_dirs.config_dir().join("config.toml");
+        #[allow(clippy::collapsible_if)]
+        if let Ok(contents) = std::fs::read_to_string(config_file) {
+            if let Ok(config) = toml::from_str(&contents) {
+                return config;
             }
         }
     }

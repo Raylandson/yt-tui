@@ -70,6 +70,11 @@ impl DownloadQueue {
             };
             rank(&a.status).cmp(&rank(&b.status))
         });
+        if self.tasks.is_empty() {
+            self.scroll = 0;
+        } else if self.scroll >= self.tasks.len() {
+            self.scroll = self.tasks.len() - 1;
+        }
     }
 }
 
@@ -85,7 +90,7 @@ pub struct App {
     pub download_options: Vec<(String, String)>,
     pub options_scroll: usize,
     pub input_links: Vec<String>,
-    pub logs: Vec<String>,
+    pub logs: std::collections::VecDeque<String>,
     pub pending_playlist_unroll: Option<(String, String)>,
 }
 
@@ -103,7 +108,7 @@ impl App {
             download_options: Vec::new(),
             options_scroll: 0,
             input_links: Vec::new(),
-            logs: Vec::new(),
+            logs: std::collections::VecDeque::new(),
             pending_playlist_unroll: None,
         }
     }

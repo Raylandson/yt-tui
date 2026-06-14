@@ -28,19 +28,27 @@ pub fn draw(f: &mut Frame, app: &App) {
 }
 
 fn draw_header(f: &mut Frame, app: &App, area: Rect) {
-    let titles: Vec<Line> = vec!["Input", "Options", "Queue", "Log"]
+    let tabs_list = vec!["[1] Input", "[2] Options", "[3] Queue", "[4] Log"];
+    let titles: Vec<Line> = tabs_list
         .into_iter()
-        .map(|t| Line::from(Span::styled(t, Style::default().fg(Color::Green))))
+        .enumerate()
+        .map(|(i, t)| {
+            if i == app.current_tab as usize {
+                Line::from(Span::styled(t, Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)))
+            } else {
+                Line::from(Span::styled(t, Style::default().fg(Color::Gray)))
+            }
+        })
         .collect();
 
     let tabs = Tabs::new(titles)
         .block(Block::default().borders(Borders::ALL).title(" yt-tui "))
-        .select(app.current_tab.clone() as usize)
+        .select(app.current_tab as usize)
         .style(Style::default().fg(Color::Cyan))
         .highlight_style(
             Style::default()
-                .add_modifier(Modifier::BOLD)
-                .bg(Color::Black),
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
         );
 
     f.render_widget(tabs, area);
@@ -87,15 +95,15 @@ fn draw_input(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_options(f: &mut Frame, app: &App, area: Rect) {
-    let chunks = Layout::default()
-        .direction(Direction::Vertical)
-        .constraints([Constraint::Length(3), Constraint::Min(0)].as_ref())
-        .split(area);
-        
-    let title_block = Block::default().borders(Borders::ALL).title(" Info ");
-    let options_block = Block::default().borders(Borders::ALL).title(" Select Format (Up/Down) ");
-
     if let Some(metadata) = &app.active_metadata {
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(3), Constraint::Min(0)].as_ref())
+            .split(area);
+            
+        let title_block = Block::default().borders(Borders::ALL).title(" Info ");
+        let options_block = Block::default().borders(Borders::ALL).title(" Select Format (Up/Down) ");
+
         let title_text = format!("Title: {}", metadata.title);
         let p = Paragraph::new(Span::styled(title_text, Style::default().add_modifier(Modifier::BOLD)))
             .block(title_block);
@@ -107,7 +115,12 @@ fn draw_options(f: &mut Frame, app: &App, area: Rect) {
             } else {
                 Style::default()
             };
-            ratatui::widgets::ListItem::new(Span::styled(label, style))
+            let display_label = if i == app.options_scroll {
+                format!("→ {}", label)
+            } else {
+                format!("  {}", label)
+            };
+            ratatui::widgets::ListItem::new(Span::styled(display_label, style))
         }).collect();
 
         let list = ratatui::widgets::List::new(items).block(options_block);
@@ -117,10 +130,11 @@ fn draw_options(f: &mut Frame, app: &App, area: Rect) {
         
         f.render_stateful_widget(list, chunks[1], &mut state);
     } else {
-        let p = Paragraph::new("No metadata loaded. Enter URL in Input tab.")
-            .block(title_block)
+        let p = Paragraph::new("\n\n\nNo metadata loaded.\n\nGo to the [1] Input tab, enter a YouTube URL,\nand press [Enter] to fetch formats.")
+            .block(Block::default().borders(Borders::ALL).title(" Info / Formats "))
+            .alignment(ratatui::layout::Alignment::Center)
             .style(Style::default().fg(Color::DarkGray));
-        f.render_widget(p, chunks[0]);
+        f.render_widget(p, area);
     }
 }
 
@@ -182,9 +196,20 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
     }
 
     if let Some(active) = app.queue.tasks.iter().find(|t| matches!(t.status, DownloadStatus::Downloading { .. })) {
+        #[allow(clippy::collapsible_if)]
         if let DownloadStatus::Downloading { percent, .. } = active.status {
+            let title_str = match &active.title {
+                Some(t) => {
+                    if t.len() > 50 {
+                        format!(" Active Download: {}... ", &t[..47])
+                    } else {
+                        format!(" Active Download: {} ", t)
+                    }
+                }
+                None => " Active Download ".to_string(),
+            };
             let gauge = Gauge::default()
-                .block(Block::default().borders(Borders::ALL).title(" Active Download "))
+                .block(Block::default().borders(Borders::ALL).title(title_str))
                 .gauge_style(Style::default().fg(Color::Yellow).bg(Color::Black))
                 .percent(percent as u16);
             f.render_widget(gauge, main_chunks[1]);
@@ -211,7 +236,7 @@ fn draw_log(f: &mut Frame, app: &App, area: Rect) {
     // Scroll to bottom
     let text_len = text.len() as u16;
     let height = area.height.saturating_sub(2); // subtract borders
-    let scroll = if text_len > height { text_len - height } else { 0 };
+    let scroll = text_len.saturating_sub(height);
 
     let p = Paragraph::new(text)
         .block(block)
@@ -241,9 +266,9 @@ fn draw_footer(f: &mut Frame, app: &App, area: Rect) {
 
     let pl_status = if app.download_playlist { "ON" } else { "OFF" };
 
-    let col1 = Paragraph::new(" [Tab] Switch Tabs\n [Esc/Ctrl+C] Quit");
-    let col2 = Paragraph::new(" [Enter] Submit\n [Ctrl+N] Add Link");
-    let col3 = Paragraph::new(format!(" [Ctrl+P] Playlist: {}", pl_status));
+    let col1 = Paragraph::new(" [Tab/F1-F4] Switch Tabs\n [Esc/Ctrl+C] Quit");
+    let col2 = Paragraph::new(" [Enter] Submit\n [Ctrl+N] Add / [Ctrl+D] Clear");
+    let col3 = Paragraph::new(format!(" [Ctrl+P] Playlist: {}\n [1-4] Quick Tab Switching", pl_status));
 
     f.render_widget(col1, chunks[0]);
     f.render_widget(col2, chunks[1]);

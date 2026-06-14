@@ -148,8 +148,9 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
 
         // e.g. " 45.3%|00:15" or "~45.3%|00:15"
         let parts: Vec<&str> = line.trim().split('|').collect();
+        let mut parsed_progress = false;
         if parts.len() == 2 {
-            let pct_str = parts[0].replace('~', "").replace('%', "");
+            let pct_str = parts[0].replace(['~', '%'], "");
             if let Ok(percent) = pct_str.trim().parse::<f64>() {
                 let eta = parts[1].trim().to_string();
                 let _ = tx.send(AppEvent::DownloadProgress {
@@ -157,9 +158,12 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
                     percent,
                     eta,
                 });
-            } else {
-                let _ = tx.send(AppEvent::Log(format!("Parse fail: '{}' from line '{}'", pct_str, line)));
+                parsed_progress = true;
             }
+        }
+
+        if !parsed_progress {
+            let _ = tx.send(AppEvent::Log(line));
         }
     }
 

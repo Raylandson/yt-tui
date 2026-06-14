@@ -160,6 +160,27 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
 
     f.render_stateful_widget(table, main_chunks[0], &mut table_state);
 
+    let visible_rows = main_chunks[0].height.saturating_sub(3) as usize;
+    if total_tasks > visible_rows {
+        let mut scrollbar_state = ratatui::widgets::ScrollbarState::default()
+            .content_length(total_tasks)
+            .position(app.queue.scroll);
+            
+        let scrollbar = ratatui::widgets::Scrollbar::default()
+            .orientation(ratatui::widgets::ScrollbarOrientation::VerticalRight)
+            .begin_symbol(Some("▲"))
+            .end_symbol(Some("▼"));
+
+        f.render_stateful_widget(
+            scrollbar,
+            main_chunks[0].inner(ratatui::layout::Margin {
+                vertical: 1,
+                horizontal: 0,
+            }),
+            &mut scrollbar_state,
+        );
+    }
+
     if let Some(active) = app.queue.tasks.iter().find(|t| matches!(t.status, DownloadStatus::Downloading { .. })) {
         if let DownloadStatus::Downloading { percent, .. } = active.status {
             let gauge = Gauge::default()

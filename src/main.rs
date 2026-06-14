@@ -287,6 +287,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                             app.queue.scroll += 1;
                                         }
                                     }
+                                    KeyCode::PageUp => {
+                                        app.queue.scroll = app.queue.scroll.saturating_sub(10);
+                                    }
+                                    KeyCode::PageDown => {
+                                        if app.queue.tasks.len() > 0 {
+                                            app.queue.scroll = app.queue.scroll.saturating_add(10).min(app.queue.tasks.len() - 1);
+                                        }
+                                    }
                                     _ => {}
                                 }
                             }

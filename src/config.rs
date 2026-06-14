@@ -6,6 +6,7 @@ pub struct AppConfig {
     pub default_download_path: Option<String>,
     pub preferred_video_quality: Option<String>,
     pub default_audio_format: Option<String>,
+    pub embed_thumbnail: Option<bool>,
 }
 
 impl Default for AppConfig {
@@ -14,6 +15,7 @@ impl Default for AppConfig {
             default_download_path: None,
             preferred_video_quality: Some("1080p".to_string()),
             default_audio_format: Some("mp3".to_string()),
+            embed_thumbnail: Some(true),
         }
     }
 }

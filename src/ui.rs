@@ -1,5 +1,4 @@
 use ratatui::{
-    backend::Backend,
     layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
@@ -132,20 +131,34 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
         .split(area);
 
     let rows: Vec<Row> = app.queue.tasks.iter().map(|t| {
-        let status = match &t.status {
-            DownloadStatus::Pending => "Pending".to_string(),
-            DownloadStatus::Downloading { percent, eta } => format!("{percent:.1}% | ETA: {eta}"),
-            DownloadStatus::Completed => "Completed".to_string(),
-            DownloadStatus::Failed(e) => format!("Failed: {e}"),
+        let (status_text, color) = match &t.status {
+            DownloadStatus::Pending => ("Pending".to_string(), Color::Gray),
+            DownloadStatus::Downloading { percent, eta } => (format!("{percent:.1}% | ETA: {eta}"), Color::Yellow),
+            DownloadStatus::Completed => ("Completed".to_string(), Color::Green),
+            DownloadStatus::AlreadyDownloaded => ("Already Downloaded".to_string(), Color::Blue),
+            DownloadStatus::Failed(e) => (format!("Failed: {e}"), Color::Red),
         };
-        Row::new(vec![t.url.clone(), t.title.clone().unwrap_or("Unknown".to_string()), status])
+        Row::new(vec![t.url.clone(), t.title.clone().unwrap_or("Unknown".to_string()), status_text])
+            .style(Style::default().fg(color))
     }).collect();
 
+    let total_tasks = app.queue.tasks.len();
+    let completed_tasks = app.queue.tasks.iter().filter(|t| matches!(t.status, DownloadStatus::Completed | DownloadStatus::AlreadyDownloaded)).count();
+
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Downloads (Up/Down to scroll) ")
+        .title(ratatui::text::Line::from(format!(" {}/{} ", completed_tasks, total_tasks)).alignment(ratatui::layout::Alignment::Right));
+
     let table = Table::new(rows, [Constraint::Percentage(40), Constraint::Percentage(40), Constraint::Percentage(20)])
-        .block(Block::default().borders(Borders::ALL).title(" Downloads "))
-        .header(Row::new(vec!["URL", "Title", "Status"]).style(Style::default().add_modifier(Modifier::BOLD)));
+        .block(block)
+        .header(Row::new(vec!["URL", "Title", "Status"]).style(Style::default().add_modifier(Modifier::BOLD).fg(Color::White)))
+        .row_highlight_style(Style::default().add_modifier(Modifier::BOLD).bg(Color::DarkGray));
     
-    f.render_widget(table, main_chunks[0]);
+    let mut table_state = ratatui::widgets::TableState::default();
+    table_state.select(Some(app.queue.scroll));
+
+    f.render_stateful_widget(table, main_chunks[0], &mut table_state);
 
     if let Some(active) = app.queue.tasks.iter().find(|t| matches!(t.status, DownloadStatus::Downloading { .. })) {
         if let DownloadStatus::Downloading { percent, .. } = active.status {

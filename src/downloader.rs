@@ -3,7 +3,6 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 use crate::events::AppEvent;
-use serde::Deserialize;
 
 #[derive(serde::Deserialize, Debug, Clone)]
 pub struct PlaylistEntry {
@@ -25,6 +24,7 @@ pub struct VideoInfo {
 }
 
 #[derive(serde::Deserialize, Debug, Clone)]
+#[allow(dead_code)]
 pub struct Format {
     pub format_id: String,
     pub format_note: Option<String>,
@@ -56,6 +56,7 @@ pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoI
     Ok(info)
 }
 
+#[allow(dead_code)]
 pub async fn fetch_title(url: &str) -> Result<String, String> {
     let output = Command::new("yt-dlp")
         .kill_on_drop(true)
@@ -80,6 +81,7 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
 
     cmd.kill_on_drop(true)
         .arg("--newline")
+        .arg("--no-colors")
         .arg(playlist_arg)
         .arg("--progress-template")
         .arg("%(progress._percent_str)s|%(progress._eta_str)s");
@@ -137,25 +139,33 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         }
     });
 
+    let mut already_downloaded = false;
+
     while let Ok(Some(line)) = reader.next_line().await {
-        // e.g. " 45.3%|00:15"
+        if line.contains("has already been downloaded") {
+            already_downloaded = true;
+        }
+
+        // e.g. " 45.3%|00:15" or "~45.3%|00:15"
         let parts: Vec<&str> = line.trim().split('|').collect();
         if parts.len() == 2 {
-            let pct_str = parts[0].trim().trim_end_matches('%');
-            if let Ok(percent) = pct_str.parse::<f64>() {
+            let pct_str = parts[0].replace('~', "").replace('%', "");
+            if let Ok(percent) = pct_str.trim().parse::<f64>() {
                 let eta = parts[1].trim().to_string();
                 let _ = tx.send(AppEvent::DownloadProgress {
                     url: url.clone(),
                     percent,
                     eta,
                 });
+            } else {
+                let _ = tx.send(AppEvent::Log(format!("Parse fail: '{}' from line '{}'", pct_str, line)));
             }
         }
     }
 
     match child.wait().await {
         Ok(status) if status.success() => {
-            let _ = tx.send(AppEvent::DownloadComplete { url });
+            let _ = tx.send(AppEvent::DownloadComplete { url, already_downloaded });
         }
         Ok(status) => {
             let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("yt-dlp exited with status {}", status) });

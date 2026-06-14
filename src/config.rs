@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use directories::ProjectDirs;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]

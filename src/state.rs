@@ -30,6 +30,7 @@ pub enum DownloadStatus {
     Pending,
     Downloading { percent: f64, eta: String },
     Completed,
+    AlreadyDownloaded,
     Failed(String),
 }
 
@@ -41,11 +42,12 @@ pub struct DownloadTask {
 
 pub struct DownloadQueue {
     pub tasks: Vec<DownloadTask>,
+    pub scroll: usize,
 }
 
 impl DownloadQueue {
     pub fn new() -> Self {
-        Self { tasks: Vec::new() }
+        Self { tasks: Vec::new(), scroll: 0 }
     }
 
     pub fn add(&mut self, url: String, title: Option<String>) {
@@ -53,6 +55,20 @@ impl DownloadQueue {
             url,
             title,
             status: DownloadStatus::Pending,
+        });
+    }
+
+    pub fn sort(&mut self) {
+        self.tasks.sort_by(|a, b| {
+            // Downloading > Pending > Completed/AlreadyDownloaded > Failed
+            let rank = |status: &DownloadStatus| match status {
+                DownloadStatus::Downloading { .. } => 0,
+                DownloadStatus::Pending => 1,
+                DownloadStatus::Completed => 2,
+                DownloadStatus::AlreadyDownloaded => 2,
+                DownloadStatus::Failed(_) => 3,
+            };
+            rank(&a.status).cmp(&rank(&b.status))
         });
     }
 }
@@ -70,6 +86,7 @@ pub struct App {
     pub options_scroll: usize,
     pub input_links: Vec<String>,
     pub logs: Vec<String>,
+    pub pending_playlist_unroll: Option<(String, String)>,
 }
 
 impl App {
@@ -87,6 +104,7 @@ impl App {
             options_scroll: 0,
             input_links: Vec::new(),
             logs: Vec::new(),
+            pending_playlist_unroll: None,
         }
     }
 

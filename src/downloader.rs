@@ -34,6 +34,32 @@ pub struct Format {
     pub vcodec: Option<String>,
 }
 
+#[derive(serde::Deserialize, serde::Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadType {
+    Audio,
+    Video,
+}
+
+impl DownloadType {
+    pub fn from_format_id(format_id: &str, formats: &[Format]) -> Self {
+        if format_id == "AUDIO_EXTRACT" {
+            return DownloadType::Audio;
+        }
+        if formats.iter().any(|f| f.format_id == format_id && (f.vcodec.as_deref() == Some("none") || f.resolution.as_deref() == Some("audio only"))) {
+            return DownloadType::Audio;
+        }
+        DownloadType::Video
+    }
+
+    pub fn from_format_id_simple(format_id: &str) -> Self {
+        if format_id == "AUDIO_EXTRACT" {
+            DownloadType::Audio
+        } else {
+            DownloadType::Video
+        }
+    }
+}
+
 pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoInfo, String> {
     let mut cmd = Command::new("yt-dlp");
     
@@ -74,7 +100,7 @@ pub async fn fetch_title(url: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool, format_id: String) {
+pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: crate::config::AppConfig, download_playlist: bool, format_id: String, download_type: DownloadType) {
     let mut cmd = Command::new("yt-dlp");
     
     let playlist_arg = if download_playlist { "--yes-playlist" } else { "--no-playlist" };
@@ -125,7 +151,7 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
     let mut child = match cmd.spawn() {
         Ok(child) => child,
         Err(e) => {
-            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("Failed to spawn yt-dlp: {}", e) });
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), download_type: Some(download_type), msg: format!("Failed to spawn yt-dlp: {}", e) });
             return;
         }
     };
@@ -158,6 +184,7 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
                 let eta = parts[1].trim().to_string();
                 let _ = tx.send(AppEvent::DownloadProgress {
                     url: url.clone(),
+                    download_type,
                     percent,
                     eta,
                 });
@@ -172,13 +199,13 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
 
     match child.wait().await {
         Ok(status) if status.success() => {
-            let _ = tx.send(AppEvent::DownloadComplete { url, already_downloaded });
+            let _ = tx.send(AppEvent::DownloadComplete { url, download_type, already_downloaded });
         }
         Ok(status) => {
-            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("yt-dlp exited with status {}", status) });
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), download_type: Some(download_type), msg: format!("yt-dlp exited with status {}", status) });
         }
         Err(e) => {
-            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), msg: format!("Failed to wait on yt-dlp: {}", e) });
+            let _ = tx.send(AppEvent::Error { url: Some(url.clone()), download_type: Some(download_type), msg: format!("Failed to wait on yt-dlp: {}", e) });
         }
     }
 }

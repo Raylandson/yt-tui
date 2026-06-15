@@ -223,12 +223,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                                  Ok(_) => {
                                                                      let _ = tx_bg.send(AppEvent::Error {
                                                                          url: Some(url_clone),
+                                                                         download_type: None,
                                                                          msg: "No playlist entries found".to_string(),
                                                                      });
                                                                  }
                                                                  Err(e) => {
                                                                      let _ = tx_bg.send(AppEvent::Error {
                                                                          url: Some(url_clone),
+                                                                         download_type: None,
                                                                          msg: format!("Failed to fetch playlist: {}", e),
                                                                      });
                                                                  }
@@ -258,51 +260,55 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     KeyCode::Enter => {
                                         #[allow(clippy::collapsible_if)]
                                         if let Some(metadata) = app.active_metadata.clone() {
-                                            if app.options_scroll < app.download_options.len() {
-                                                let format_id = app.download_options[app.options_scroll].1.clone();
-                                                if metadata.id == "playlist_mock" {
-                                                    let url = metadata.original_url.clone();
-                                                    
-                                                    if let Some(entries) = metadata.entries.clone() {
-                                                        let _ = tx.send(AppEvent::PlaylistUnrolled {
-                                                            original_url: url,
-                                                            entries,
-                                                            format_id: format_id.clone(),
-                                                        });
-                                                    } else {
-                                                        app.add_to_queue(url.clone(), Some("Fetching playlist entries...".to_string()));
-                                                        app.queue.sort();
-                                                        app.pending_playlist_unroll = Some((url.clone(), format_id.clone()));
-                                                    }
-                                                } else {
-                                                    let is_batch = metadata.id == "batch";
-                                                    
-                                                    let links: Vec<(String, Option<String>)> = if let Some(entries) = &metadata.entries {
-                                                        entries.iter().map(|e| (e.url.clone(), e.title.clone())).collect()
-                                                    } else {
-                                                        metadata.original_url.split('\n')
-                                                            .filter(|s| !s.is_empty())
-                                                            .map(|s| (s.to_string(), if is_batch { None } else { Some(metadata.title.clone()) }))
-                                                            .collect()
-                                                    };
-                                                    
-                                                    for (url, title) in &links {
-                                                        app.add_to_queue(url.clone(), title.clone());
-                                                        // Title fetches are already spawned in background from Input tab
-                                                    }
-                                                    app.queue.sort();
-                                                    
-                                                    let tx_dl = tx.clone();
-                                                    let cfg = app.config.clone();
-                                                    let f_id = format_id.clone();
-                                                    
-                                                    tokio::spawn(async move {
-                                                        for (url, _title) in links {
-                                                            // dl_playlist is false because we unrolled it
-                                                            downloader::download_video(url, tx_dl.clone(), cfg.clone(), false, f_id.clone()).await;
-                                                        }
-                                                    });
-                                                }
+                                             if app.options_scroll < app.download_options.len() {
+                                                 let format_id = app.download_options[app.options_scroll].1.clone();
+                                                 if metadata.id == "playlist_mock" {
+                                                     let url = metadata.original_url.clone();
+                                                     
+                                                     if let Some(entries) = metadata.entries.clone() {
+                                                         let _ = tx.send(AppEvent::PlaylistUnrolled {
+                                                             original_url: url,
+                                                             entries,
+                                                             format_id: format_id.clone(),
+                                                         });
+                                                     } else {
+                                                         let dl_type = crate::downloader::DownloadType::from_format_id_simple(&format_id);
+                                                         app.add_to_queue(url.clone(), Some("Fetching playlist entries...".to_string()), dl_type);
+                                                         app.queue.sort();
+                                                         app.pending_playlist_unroll = Some((url.clone(), format_id.clone()));
+                                                     }
+                                                 } else {
+                                                     let is_batch = metadata.id == "batch";
+                                                     
+                                                     let links: Vec<(String, Option<String>)> = if let Some(entries) = &metadata.entries {
+                                                         entries.iter().map(|e| (e.url.clone(), e.title.clone())).collect()
+                                                     } else {
+                                                         metadata.original_url.split('\n')
+                                                             .filter(|s| !s.is_empty())
+                                                             .map(|s| (s.to_string(), if is_batch { None } else { Some(metadata.title.clone()) }))
+                                                             .collect()
+                                                     };
+                                                     
+                                                     let download_type = crate::downloader::DownloadType::from_format_id(&format_id, &metadata.formats);
+                                                     let mut unique_links = Vec::new();
+                                                     for (url, title) in links {
+                                                         if app.add_to_queue(url.clone(), title.clone(), download_type) {
+                                                             unique_links.push((url, title));
+                                                         }
+                                                     }
+                                                     app.queue.sort();
+                                                     
+                                                     let tx_dl = tx.clone();
+                                                     let cfg = app.config.clone();
+                                                     let f_id = format_id.clone();
+                                                     
+                                                     tokio::spawn(async move {
+                                                         for (url, _title) in unique_links {
+                                                             // dl_playlist is false because we unrolled it
+                                                             downloader::download_video(url, tx_dl.clone(), cfg.clone(), false, f_id.clone(), download_type).await;
+                                                         }
+                                                     });
+                                                 }
                                                 
                                                 app.current_tab = state::Tab::Queue;
                                             }
@@ -383,16 +389,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             app.current_tab = state::Tab::Options;
                         }
                         Err(e) => {
-                            tracing::error!("Failed to fetch metadata: {}", e);
-                            app.logs.push_back(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
-                            app.queue.tasks.push(state::DownloadTask {
-                                url,
-                                title: None,
-                                status: state::DownloadStatus::Failed(e),
-                            });
-                            app.queue.sort();
-                            app.current_tab = state::Tab::Queue;
-                        }
+                             tracing::error!("Failed to fetch metadata: {}", e);
+                             app.logs.push_back(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
+                             app.queue.tasks.push(state::DownloadTask {
+                                 url,
+                                 title: None,
+                                 status: state::DownloadStatus::Failed(e),
+                                 download_type: crate::downloader::DownloadType::Video,
+                             });
+                             app.queue.sort();
+                             app.current_tab = state::Tab::Queue;
+                         }
                     }
                 },
                 AppEvent::TitleFetched { url, title } => {
@@ -428,23 +435,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 },
                 AppEvent::PlaylistUnrolled { original_url, entries, format_id } => {
                     app.queue.tasks.retain(|t| t.url != original_url);
-                    for entry in &entries {
-                        app.add_to_queue(entry.url.clone(), entry.title.clone());
+                    let download_type = crate::downloader::DownloadType::from_format_id_simple(&format_id);
+                    let mut unique_entries = Vec::new();
+                    for entry in entries {
+                        if app.add_to_queue(entry.url.clone(), entry.title.clone(), download_type) {
+                            unique_entries.push(entry);
+                        }
                     }
                     app.queue.sort();
                     
                     let tx_dl = tx.clone();
                     let cfg = app.config.clone();
                     tokio::spawn(async move {
-                        for entry in entries {
-                            crate::downloader::download_video(entry.url, tx_dl.clone(), cfg.clone(), false, format_id.clone()).await;
+                        for entry in unique_entries {
+                            crate::downloader::download_video(entry.url, tx_dl.clone(), cfg.clone(), false, format_id.clone(), download_type).await;
                         }
                     });
                 },
-                AppEvent::DownloadProgress { url, percent, eta } => {
+                AppEvent::DownloadProgress { url, download_type, percent, eta } => {
                     let mut status_changed = false;
                     for task in &mut app.queue.tasks {
-                        if task.url == url {
+                        if task.url == url && task.download_type == download_type {
                             if !matches!(task.status, DownloadStatus::Downloading { .. }) {
                                 status_changed = true;
                             }
@@ -455,9 +466,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         app.queue.sort();
                     }
                 }
-                AppEvent::DownloadComplete { url, already_downloaded } => {
+                AppEvent::DownloadComplete { url, download_type, already_downloaded } => {
                     for task in &mut app.queue.tasks {
-                        if task.url == url {
+                        if task.url == url && task.download_type == download_type {
                             if already_downloaded {
                                 task.status = DownloadStatus::AlreadyDownloaded;
                             } else {
@@ -467,19 +478,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     app.queue.sort();
                 },
-                AppEvent::Error { url, msg } => {
-                                                    tracing::error!("App Error: {}", msg);
-                                                    app.logs.push_back(format!("[ERROR] {}", msg));
-                                                    if let Some(url_str) = url {
-                                                        if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url_str) {
-                                                            task.status = DownloadStatus::Failed(msg.clone());
-                                                        }
+                AppEvent::Error { url, download_type, msg } => {
+                                                     tracing::error!("App Error: {}", msg);
+                                                     app.logs.push_back(format!("[ERROR] {}", msg));
+                                                     if let Some(url_str) = url {
+                                                         let task = if let Some(dl_type) = download_type {
+                                                             app.queue.tasks.iter_mut().find(|t| t.url == url_str && t.download_type == dl_type)
+                                                         } else {
+                                                             None
+                                                         };
+                                                         let task = if task.is_some() {
+                                                             task
+                                                         } else {
+                                                             app.queue.tasks.iter_mut().find(|t| t.url == url_str)
+                                                         };
+                                                         if let Some(task) = task {
+                                                             task.status = DownloadStatus::Failed(msg.clone());
+                                                         }
                                                          if app.pending_playlist_unroll.as_ref().is_some_and(|(pending_url, _)| pending_url == &url_str) {
-                                                            app.pending_playlist_unroll = None;
-                                                        }
-                                                        app.queue.sort();
-                                                    }
-                                                }
+                                                             app.pending_playlist_unroll = None;
+                                                         }
+                                                         app.queue.sort();
+                                                     }
+                                                 }
                 AppEvent::Log(msg) => {
                     // Only keep the last 500 logs to prevent memory leak
                     if app.logs.len() >= 500 {

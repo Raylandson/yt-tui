@@ -152,7 +152,12 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
             DownloadStatus::AlreadyDownloaded => ("Already Downloaded".to_string(), Color::Blue),
             DownloadStatus::Failed(e) => (format!("Failed: {e}"), Color::Red),
         };
-        Row::new(vec![t.url.clone(), t.title.clone().unwrap_or("Unknown".to_string()), status_text])
+        let type_prefix = match t.download_type {
+            crate::downloader::DownloadType::Audio => "[Audio] ",
+            crate::downloader::DownloadType::Video => "[Video] ",
+        };
+        let title_text = format!("{}{}", type_prefix, t.title.clone().unwrap_or("Unknown".to_string()));
+        Row::new(vec![t.url.clone(), title_text, status_text])
             .style(Style::default().fg(color))
     }).collect();
 

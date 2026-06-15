@@ -38,6 +38,7 @@ pub struct DownloadTask {
     pub url: String,
     pub title: Option<String>,
     pub status: DownloadStatus,
+    pub download_type: crate::downloader::DownloadType,
 }
 
 pub struct DownloadQueue {
@@ -50,11 +51,12 @@ impl DownloadQueue {
         Self { tasks: Vec::new(), scroll: 0 }
     }
 
-    pub fn add(&mut self, url: String, title: Option<String>) {
+    pub fn add(&mut self, url: String, title: Option<String>, download_type: crate::downloader::DownloadType) {
         self.tasks.push(DownloadTask {
             url,
             title,
             status: DownloadStatus::Pending,
+            download_type,
         });
     }
 
@@ -121,7 +123,12 @@ impl App {
         self.current_tab = self.current_tab.prev();
     }
 
-    pub fn add_to_queue(&mut self, url: String, title: Option<String>) {
-        self.queue.add(url, title);
+    pub fn add_to_queue(&mut self, url: String, title: Option<String>, download_type: crate::downloader::DownloadType) -> bool {
+        if self.queue.tasks.iter().any(|t| t.url == url && t.download_type == download_type) {
+            false
+        } else {
+            self.queue.add(url, title, download_type);
+            true
+        }
     }
 }

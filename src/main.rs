@@ -358,11 +358,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if info._type.as_deref() == Some("playlist") {
                                 app.download_options = vec![
                                     ("Best Quality (Any Format)".to_string(), "bestvideo+bestaudio/best".to_string()),
+                                    ("Best Audio Only".to_string(), "AUDIO_EXTRACT".to_string()),
                                     ("Max 1080p60 (MP4)".to_string(), "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best".to_string()),
                                     ("Max 1080p60 (WebM)".to_string(), "bestvideo[height<=1080][ext=webm]+bestaudio/bestvideo[height<=1080]+bestaudio/best".to_string()),
                                     ("Max 720p60 (MP4)".to_string(), "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best".to_string()),
                                     ("Max 720p60 (WebM)".to_string(), "bestvideo[height<=720][ext=webm]+bestaudio/bestvideo[height<=720]+bestaudio/best".to_string()),
-                                    ("Best Audio Only".to_string(), "AUDIO_EXTRACT".to_string()),
                                 ];
                             } else {
                                 let mut opts = vec![

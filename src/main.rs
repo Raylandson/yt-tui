@@ -100,12 +100,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if tx_input.is_closed() {
                 break;
             }
-            if crossterm::event::poll(Duration::from_millis(100)).unwrap() {
-                #[allow(clippy::collapsible_if)]
-                if let CEvent::Key(key) = event::read().unwrap() {
-                    if tx_input.send(AppEvent::Input(key)).is_err() {
-                        break;
+            match crossterm::event::poll(Duration::from_millis(100)) {
+                Ok(true) => {
+                    #[allow(clippy::collapsible_if)]
+                    if let Ok(CEvent::Key(key)) = event::read() {
+                        if tx_input.send(AppEvent::Input(key)).is_err() {
+                            break;
+                        }
                     }
+                }
+                Ok(false) => {}
+                Err(_) => {
+                    break;
                 }
             }
         }
@@ -207,14 +213,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                     });
                                                     
                                                     if is_playlist_mock {
-                                                        let url_clone = links[0].clone();
-                                                        let tx_bg = tx.clone();
-                                                        tokio::spawn(async move {
-                                                            if let Ok(downloader::VideoInfo { entries: Some(entries), .. }) = downloader::fetch_metadata(&url_clone, true).await {
-                                                                let _ = tx_bg.send(AppEvent::BackgroundPlaylistFetched { original_url: url_clone, entries });
-                                                            }
-                                                        });
-                                                    } else {
+                                                         let url_clone = links[0].clone();
+                                                         let tx_bg = tx.clone();
+                                                         tokio::spawn(async move {
+                                                             match downloader::fetch_metadata(&url_clone, true).await {
+                                                                 Ok(downloader::VideoInfo { entries: Some(entries), .. }) => {
+                                                                     let _ = tx_bg.send(AppEvent::BackgroundPlaylistFetched { original_url: url_clone, entries });
+                                                                 }
+                                                                 Ok(_) => {
+                                                                     let _ = tx_bg.send(AppEvent::Error {
+                                                                         url: Some(url_clone),
+                                                                         msg: "No playlist entries found".to_string(),
+                                                                     });
+                                                                 }
+                                                                 Err(e) => {
+                                                                     let _ = tx_bg.send(AppEvent::Error {
+                                                                         url: Some(url_clone),
+                                                                         msg: format!("Failed to fetch playlist: {}", e),
+                                                                     });
+                                                                 }
+                                                             }
+                                                         });
+                                                     } else {
                                                         for url in links {
                                                             let u = url.clone();
                                                             let tx_bg = tx.clone();
@@ -448,15 +468,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     app.queue.sort();
                 },
                 AppEvent::Error { url, msg } => {
-                    tracing::error!("App Error: {}", msg);
-                    app.logs.push_back(format!("[ERROR] {}", msg));
-                    if let Some(url_str) = url {
-                        if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url_str) {
-                            task.status = DownloadStatus::Failed(msg);
-                        }
-                        app.queue.sort();
-                    }
-                }
+                                                    tracing::error!("App Error: {}", msg);
+                                                    app.logs.push_back(format!("[ERROR] {}", msg));
+                                                    if let Some(url_str) = url {
+                                                        if let Some(task) = app.queue.tasks.iter_mut().find(|t| t.url == url_str) {
+                                                            task.status = DownloadStatus::Failed(msg.clone());
+                                                        }
+                                                         if app.pending_playlist_unroll.as_ref().is_some_and(|(pending_url, _)| pending_url == &url_str) {
+                                                            app.pending_playlist_unroll = None;
+                                                        }
+                                                        app.queue.sort();
+                                                    }
+                                                }
                 AppEvent::Log(msg) => {
                     // Only keep the last 500 logs to prevent memory leak
                     if app.logs.len() >= 500 {

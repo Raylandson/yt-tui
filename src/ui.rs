@@ -200,8 +200,10 @@ fn draw_queue(f: &mut Frame, app: &App, area: Rect) {
         if let DownloadStatus::Downloading { percent, .. } = active.status {
             let title_str = match &active.title {
                 Some(t) => {
-                    if t.len() > 50 {
-                        format!(" Active Download: {}... ", &t[..47])
+                    let char_count = t.chars().count();
+                    if char_count > 50 {
+                        let truncated: String = t.chars().take(47).collect();
+                        format!(" Active Download: {}... ", truncated)
                     } else {
                         format!(" Active Download: {} ", t)
                     }

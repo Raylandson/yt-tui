@@ -18,8 +18,9 @@ Before running `yt-tui`, you must have the following installed and accessible in
 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp)
 - [ffmpeg](https://ffmpeg.org/)
+- A JavaScript runtime: [Node.js](https://nodejs.org/), [Deno](https://deno.land/), [Bun](https://bun.sh/), or [QuickJS](https://bellard.org/quickjs/) (required by modern `yt-dlp` to solve YouTube JS challenges and avoid 429 errors; `yt-tui` auto-detects installed runtimes).
 
-The application will check for these dependencies on startup and exit gracefully if they are not found.
+The application will check for these dependencies on startup and exit gracefully if core dependencies are not found.
 
 ## Installation
 
@@ -39,7 +40,7 @@ cp target/release/yt-tui ~/.local/bin/yt-tui
 
 ### Configuration (Optional)
 
-You can customize `yt-tui` by creating a `config.toml` file in your system's specific local data configuration directory (e.g., `~/.local/share/yt-tui/config.toml` on Linux).
+You can customize `yt-tui` by creating a `config.toml` file in your system's config directory (e.g., `~/.config/yt-tui/config.toml` on Linux).
 
 Example `config.toml`:
 
@@ -47,6 +48,20 @@ Example `config.toml`:
 default_download_path = "/home/user/Downloads"
 preferred_video_quality = "1080p"
 default_audio_format = "mp3"
+embed_thumbnail = true
+
+# Optional: Override JS runtime (auto-detected by default from node/deno/bun/quickjs)
+# js_runtime = "node"
+
+# Optional: Custom fallback player clients for YouTube extraction
+# player_clients = "ios,android,web,tv,web_safari"
+
+# Optional: Browser cookies for bypassing rate limits / bot detection
+# cookies_from_browser = "firefox"
+# cookies_file = "/path/to/cookies.txt"
+
+# Optional: Custom additional arguments passed to yt-dlp
+# extra_args = ["--geo-bypass"]
 ```
 
 ## Usage

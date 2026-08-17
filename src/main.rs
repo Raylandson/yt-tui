@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut terminal = Terminal::new(backend)?;
 
     let config = config::load_config();
-    let mut app = App::new(config);
+    let mut app = App::new(config.clone());
     if let Some(proj_dirs) = directories::ProjectDirs::from("com", "yt-tui", "yt-tui") {
         let config_path = proj_dirs.config_dir().join("config.toml");
         app.logs.push_back(format!("[LOG] Config path: {}", config_path.display()));
@@ -80,6 +80,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             app.logs.push_back("[LOG] config.toml not found, using default settings".to_string());
         }
+    }
+    if let Some(runtime) = app.config.js_runtime.as_deref().or_else(|| config::detect_js_runtime()) {
+        app.logs.push_back(format!("[LOG] Using JS runtime for yt-dlp: {}", runtime));
+    } else {
+        app.logs.push_back("[LOG] Warning: No JavaScript runtime (node/deno/bun/quickjs) detected. YouTube extraction may fail.".to_string());
     }
     let (tx, mut rx) = mpsc::unbounded_channel();
 
@@ -184,8 +189,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                 
                                                 if links.len() == 1 && !download_pl {
                                                     let url_clone = links[0].clone();
+                                                    let cfg = app.config.clone();
                                                     tokio::spawn(async move {
-                                                        let res = downloader::fetch_metadata(&url_clone, false).await;
+                                                        let res = downloader::fetch_metadata(&url_clone, false, &cfg).await;
                                                         let _ = tx_meta.send(AppEvent::MetadataFetched { url: url_clone, res });
                                                     });
                                                 } else {
@@ -215,8 +221,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                     if is_playlist_mock {
                                                          let url_clone = links[0].clone();
                                                          let tx_bg = tx.clone();
+                                                         let cfg = app.config.clone();
                                                          tokio::spawn(async move {
-                                                             match downloader::fetch_metadata(&url_clone, true).await {
+                                                             match downloader::fetch_metadata(&url_clone, true, &cfg).await {
                                                                  Ok(downloader::VideoInfo { entries: Some(entries), .. }) => {
                                                                      let _ = tx_bg.send(AppEvent::BackgroundPlaylistFetched { original_url: url_clone, entries });
                                                                  }
@@ -240,8 +247,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                         for url in links {
                                                             let u = url.clone();
                                                             let tx_bg = tx.clone();
+                                                            let cfg = app.config.clone();
                                                             tokio::spawn(async move {
-                                                                if let Ok(info) = downloader::fetch_metadata(&u, false).await {
+                                                                if let Ok(info) = downloader::fetch_metadata(&u, false, &cfg).await {
                                                                     let _ = tx_bg.send(AppEvent::TitleFetched { url: u, title: info.title });
                                                                 }
                                                             });
@@ -390,7 +398,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         Err(e) => {
                              tracing::error!("Failed to fetch metadata: {}", e);
-                             app.logs.push_back(format!("[ERROR] Metadata fetch failed for {}: {}", url, e));
+                             for line in e.lines() {
+                                 if app.logs.len() >= 500 {
+                                     app.logs.pop_front();
+                                 }
+                                 app.logs.push_back(format!("[ERROR] {line}"));
+                             }
                              app.queue.tasks.push(state::DownloadTask {
                                  url,
                                  title: None,

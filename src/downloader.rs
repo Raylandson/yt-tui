@@ -60,15 +60,42 @@ impl DownloadType {
     }
 }
 
-pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoInfo, String> {
+pub fn apply_common_yt_dlp_args(cmd: &mut Command, config: &crate::config::AppConfig) {
+    let js_runtime = config.js_runtime.as_deref().or_else(|| crate::config::detect_js_runtime());
+    if let Some(runtime) = js_runtime {
+        cmd.arg("--js-runtimes").arg(runtime);
+    }
+
+    let player_clients = config.player_clients.as_deref().unwrap_or("ios,android,web,tv,web_safari");
+    if !player_clients.is_empty() {
+        cmd.arg("--extractor-args").arg(format!("youtube:player_client={player_clients}"));
+    }
+
+    if let Some(browser) = &config.cookies_from_browser {
+        cmd.arg("--cookies-from-browser").arg(browser);
+    } else if let Some(cookies_path) = &config.cookies_file {
+        cmd.arg("--cookies").arg(cookies_path);
+    }
+
+    if let Some(extra_args) = &config.extra_args {
+        for arg in extra_args {
+            cmd.arg(arg);
+        }
+    }
+}
+
+pub async fn fetch_metadata(url: &str, download_playlist: bool, config: &crate::config::AppConfig) -> Result<VideoInfo, String> {
     let mut cmd = Command::new("yt-dlp");
     
     let playlist_arg = if download_playlist { "--flat-playlist" } else { "--no-playlist" };
 
-    let output = cmd.kill_on_drop(true)
+    cmd.kill_on_drop(true)
         .arg("-J")
-        .arg(playlist_arg)
-        .arg(url)
+        .arg(playlist_arg);
+
+    apply_common_yt_dlp_args(&mut cmd, config);
+
+    let output = cmd.arg(url)
         .output()
         .await
         .map_err(|e| format!("Failed to execute yt-dlp: {}", e))?;
@@ -83,12 +110,15 @@ pub async fn fetch_metadata(url: &str, download_playlist: bool) -> Result<VideoI
 }
 
 #[allow(dead_code)]
-pub async fn fetch_title(url: &str) -> Result<String, String> {
-    let output = Command::new("yt-dlp")
-        .kill_on_drop(true)
+pub async fn fetch_title(url: &str, config: &crate::config::AppConfig) -> Result<String, String> {
+    let mut cmd = Command::new("yt-dlp");
+    cmd.kill_on_drop(true)
         .arg("--print")
-        .arg("title")
-        .arg(url)
+        .arg("title");
+
+    apply_common_yt_dlp_args(&mut cmd, config);
+
+    let output = cmd.arg(url)
         .output()
         .await
         .map_err(|e| format!("Failed to execute yt-dlp: {}", e))?;
@@ -112,7 +142,9 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         .arg("--progress-template")
         .arg("%(progress._percent_str)s|%(progress._eta_str)s");
 
-    if let Some(path) = config.default_download_path {
+    apply_common_yt_dlp_args(&mut cmd, &config);
+
+    if let Some(path) = &config.default_download_path {
         cmd.arg("-P").arg(path);
     }
 
@@ -135,7 +167,7 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         cmd.arg("--merge-output-format").arg("webm");
     } else if format_id == "bestvideo+bestaudio/best" {
         // Use config video quality if applicable
-        if let Some(quality) = config.preferred_video_quality {
+        if let Some(quality) = &config.preferred_video_quality {
             cmd.arg("-f").arg(format!("bestvideo[height<={quality}]+bestaudio/best"));
         } else {
             cmd.arg("-f").arg(format_id);
@@ -209,3 +241,54 @@ pub async fn download_video(url: String, tx: UnboundedSender<AppEvent>, config: 
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_download_type_from_format_id() {
+        assert_eq!(DownloadType::from_format_id_simple("AUDIO_EXTRACT"), DownloadType::Audio);
+        assert_eq!(DownloadType::from_format_id_simple("18"), DownloadType::Video);
+
+        let formats = vec![
+            Format {
+                format_id: "251".to_string(),
+                format_note: Some("medium".to_string()),
+                ext: "webm".to_string(),
+                resolution: Some("audio only".to_string()),
+                acodec: Some("opus".to_string()),
+                vcodec: Some("none".to_string()),
+            },
+            Format {
+                format_id: "137".to_string(),
+                format_note: Some("1080p".to_string()),
+                ext: "mp4".to_string(),
+                resolution: Some("1920x1080".to_string()),
+                acodec: None,
+                vcodec: Some("avc1".to_string()),
+            },
+        ];
+
+        assert_eq!(DownloadType::from_format_id("251", &formats), DownloadType::Audio);
+        assert_eq!(DownloadType::from_format_id("137", &formats), DownloadType::Video);
+        assert_eq!(DownloadType::from_format_id("AUDIO_EXTRACT", &formats), DownloadType::Audio);
+    }
+
+    #[test]
+    fn test_apply_common_yt_dlp_args() {
+        let config = crate::config::AppConfig {
+            js_runtime: Some("node".to_string()),
+            player_clients: Some("ios,android".to_string()),
+            cookies_from_browser: Some("firefox".to_string()),
+            cookies_file: None,
+            extra_args: Some(vec!["--no-check-certificates".to_string()]),
+            ..Default::default()
+        };
+
+        let mut cmd = Command::new("yt-dlp");
+        apply_common_yt_dlp_args(&mut cmd, &config);
+        // Ensure cmd is built without errors
+    }
+}
+
